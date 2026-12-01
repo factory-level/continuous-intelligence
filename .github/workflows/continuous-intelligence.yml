@@ -7,22 +7,46 @@ on:
 permissions:
   contents: read
 
+# GitHub checks out the PR merge commit; the action binds records to the PR head SHA from the event.
+# Runs on your self-hosted runner. The tutor (continuous-intelligence tutor) runs on the same
+# machine as you and uses your Claude subscription; the runner only registers sessions with it.
+env:
+  CI_TUTOR_URL: ${{ vars.CI_TUTOR_URL || 'http://127.0.0.1:7420' }}
+
 jobs:
-  assessment:
-    name: Human assessment
-    runs-on: ubuntu-latest   # or: self-hosted
+  tutor:
+    name: Tutor
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./   # in other repos: <owner>/continuous-intelligence@v0
         with:
+          check: tutor
+          secret: ${{ secrets.CI_SECRET }}
+          tutor-url: ${{ env.CI_TUTOR_URL }}
+
+  assessment:
+    name: Human assessment
+    needs: tutor
+    if: ${{ always() }}
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
           check: assessment
           secret: ${{ secrets.CI_SECRET }}
+          tutor-url: ${{ env.CI_TUTOR_URL }}
 
   evidence:
     name: Knowledge evidence
-    runs-on: ubuntu-latest
+    needs: tutor
+    if: ${{ always() }}
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,3 +55,4 @@ jobs:
         with:
           check: evidence
           secret: ${{ secrets.CI_SECRET }}
+          tutor-url: ${{ env.CI_TUTOR_URL }}

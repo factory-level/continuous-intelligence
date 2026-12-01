@@ -3667,18 +3667,18 @@ var require_webidl = __commonJS({
     webidl.errors.exception = function(message) {
       return new TypeError(`${message.header}: ${message.message}`);
     };
-    webidl.errors.conversionFailed = function(context) {
-      const plural = context.types.length === 1 ? "" : " one of";
-      const message = `${context.argument} could not be converted to${plural}: ${context.types.join(", ")}.`;
+    webidl.errors.conversionFailed = function(context2) {
+      const plural = context2.types.length === 1 ? "" : " one of";
+      const message = `${context2.argument} could not be converted to${plural}: ${context2.types.join(", ")}.`;
       return webidl.errors.exception({
-        header: context.prefix,
+        header: context2.prefix,
         message
       });
     };
-    webidl.errors.invalidArgument = function(context) {
+    webidl.errors.invalidArgument = function(context2) {
       return webidl.errors.exception({
-        header: context.prefix,
-        message: `"${context.value}" is an invalid ${context.type}.`
+        header: context2.prefix,
+        message: `"${context2.value}" is an invalid ${context2.type}.`
       });
     };
     webidl.brandCheck = function(V, I, opts) {
@@ -9873,17 +9873,17 @@ var require_api_request = __commonJS({
           }
         }
       }
-      onConnect(abort, context) {
+      onConnect(abort, context2) {
         if (this.reason) {
           abort(this.reason);
           return;
         }
         assert(this.callback);
         this.abort = abort;
-        this.context = context;
+        this.context = context2;
       }
       onHeaders(statusCode, rawHeaders, resume, statusMessage) {
-        const { callback, opaque, abort, context, responseHeaders, highWaterMark } = this;
+        const { callback, opaque, abort, context: context2, responseHeaders, highWaterMark } = this;
         const headers = responseHeaders === "raw" ? util.parseRawHeaders(rawHeaders) : util.parseHeaders(rawHeaders);
         if (statusCode < 200) {
           if (this.onInfo) {
@@ -9920,7 +9920,7 @@ var require_api_request = __commonJS({
               trailers: this.trailers,
               opaque,
               body: res,
-              context
+              context: context2
             });
           }
         }
@@ -10089,17 +10089,17 @@ var require_api_stream = __commonJS({
         }
         addSignal(this, signal);
       }
-      onConnect(abort, context) {
+      onConnect(abort, context2) {
         if (this.reason) {
           abort(this.reason);
           return;
         }
         assert(this.callback);
         this.abort = abort;
-        this.context = context;
+        this.context = context2;
       }
       onHeaders(statusCode, rawHeaders, resume, statusMessage) {
-        const { factory, opaque, context, callback, responseHeaders } = this;
+        const { factory, opaque, context: context2, callback, responseHeaders } = this;
         const headers = responseHeaders === "raw" ? util.parseRawHeaders(rawHeaders) : util.parseHeaders(rawHeaders);
         if (statusCode < 200) {
           if (this.onInfo) {
@@ -10127,7 +10127,7 @@ var require_api_stream = __commonJS({
             statusCode,
             headers,
             opaque,
-            context
+            context: context2
           });
           if (!res || typeof res.write !== "function" || typeof res.end !== "function" || typeof res.on !== "function") {
             throw new InvalidReturnValueError("expected Writable");
@@ -10319,7 +10319,7 @@ var require_api_pipeline = __commonJS({
         this.res = null;
         addSignal(this, signal);
       }
-      onConnect(abort, context) {
+      onConnect(abort, context2) {
         const { ret, res } = this;
         if (this.reason) {
           abort(this.reason);
@@ -10328,10 +10328,10 @@ var require_api_pipeline = __commonJS({
         assert(!res, "pipeline cannot be retried");
         assert(!ret.destroyed);
         this.abort = abort;
-        this.context = context;
+        this.context = context2;
       }
       onHeaders(statusCode, rawHeaders, resume) {
-        const { opaque, handler, context } = this;
+        const { opaque, handler, context: context2 } = this;
         if (statusCode < 200) {
           if (this.onInfo) {
             const headers = this.responseHeaders === "raw" ? util.parseRawHeaders(rawHeaders) : util.parseHeaders(rawHeaders);
@@ -10349,7 +10349,7 @@ var require_api_pipeline = __commonJS({
             headers,
             opaque,
             body: this.res,
-            context
+            context: context2
           });
         } catch (err) {
           this.res.on("error", util.nop);
@@ -10433,7 +10433,7 @@ var require_api_upgrade = __commonJS({
         this.context = null;
         addSignal(this, signal);
       }
-      onConnect(abort, context) {
+      onConnect(abort, context2) {
         if (this.reason) {
           abort(this.reason);
           return;
@@ -10447,7 +10447,7 @@ var require_api_upgrade = __commonJS({
       }
       onUpgrade(statusCode, rawHeaders, socket) {
         assert(statusCode === 101);
-        const { callback, opaque, context } = this;
+        const { callback, opaque, context: context2 } = this;
         removeSignal(this);
         this.callback = null;
         const headers = this.responseHeaders === "raw" ? util.parseRawHeaders(rawHeaders) : util.parseHeaders(rawHeaders);
@@ -10455,7 +10455,7 @@ var require_api_upgrade = __commonJS({
           headers,
           socket,
           opaque,
-          context
+          context: context2
         });
       }
       onError(err) {
@@ -10524,20 +10524,20 @@ var require_api_connect = __commonJS({
         this.abort = null;
         addSignal(this, signal);
       }
-      onConnect(abort, context) {
+      onConnect(abort, context2) {
         if (this.reason) {
           abort(this.reason);
           return;
         }
         assert(this.callback);
         this.abort = abort;
-        this.context = context;
+        this.context = context2;
       }
       onHeaders() {
         throw new SocketError("bad connect", null);
       }
       onUpgrade(statusCode, rawHeaders, socket) {
-        const { callback, opaque, context } = this;
+        const { callback, opaque, context: context2 } = this;
         removeSignal(this);
         this.callback = null;
         let headers = rawHeaders;
@@ -10549,7 +10549,7 @@ var require_api_connect = __commonJS({
           headers,
           socket,
           opaque,
-          context
+          context: context2
         });
       }
       onError(err) {
@@ -13607,7 +13607,7 @@ var require_fetch = __commonJS({
     function handleFetchDone(response) {
       finalizeAndReportTiming(response, "fetch");
     }
-    function fetch(input, init = void 0) {
+    function fetch2(input, init = void 0) {
       webidl.argumentLengthCheck(arguments, 1, "globalThis.fetch");
       let p = createDeferredPromise();
       let requestObject;
@@ -14562,7 +14562,7 @@ var require_fetch = __commonJS({
       }
     }
     module.exports = {
-      fetch,
+      fetch: fetch2,
       Fetch,
       fetching,
       finalizeAndReportTiming
@@ -19100,7 +19100,7 @@ var require_undici = __commonJS({
     module.exports.setGlobalDispatcher = setGlobalDispatcher;
     module.exports.getGlobalDispatcher = getGlobalDispatcher;
     var fetchImpl = require_fetch().fetch;
-    module.exports.fetch = async function fetch(init, options = void 0) {
+    module.exports.fetch = async function fetch2(init, options = void 0) {
       try {
         return await fetchImpl(init, options);
       } catch (err) {
@@ -24454,15 +24454,15 @@ var require_cst_scalar = __commonJS({
       }
       return null;
     }
-    function createScalarToken(value, context) {
-      const { implicitKey = false, indent, inFlow = false, offset = -1, type = "PLAIN" } = context;
+    function createScalarToken(value, context2) {
+      const { implicitKey = false, indent, inFlow = false, offset = -1, type = "PLAIN" } = context2;
       const source = stringifyString.stringifyString({ type, value }, {
         implicitKey,
         indent: indent > 0 ? " ".repeat(indent) : "",
         inFlow,
         options: { blockQuote: true, lineWidth: -1 }
       });
-      const end = context.end ?? [
+      const end = context2.end ?? [
         { type: "newline", offset: -1, indent, source: "\n" }
       ];
       switch (source[0]) {
@@ -24486,8 +24486,8 @@ var require_cst_scalar = __commonJS({
           return { type: "scalar", offset, indent, source, end };
       }
     }
-    function setScalarValue(token, value, context = {}) {
-      let { afterKey = false, implicitKey = false, inFlow = false, type } = context;
+    function setScalarValue(token, value, context2 = {}) {
+      let { afterKey = false, implicitKey = false, inFlow = false, type } = context2;
       let indent = "indent" in token ? token.indent : null;
       if (afterKey && typeof indent === "number")
         indent += 2;
@@ -26923,6 +26923,7 @@ var Summary = class {
   }
 };
 var _summary = new Summary();
+var summary = _summary;
 
 // node_modules/@actions/core/lib/platform.js
 import os3 from "os";
@@ -26973,6 +26974,9 @@ function error(message, properties = {}) {
 }
 function warning(message, properties = {}) {
   issueCommand("warning", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
+}
+function notice(message, properties = {}) {
+  issueCommand("notice", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
 function info(message) {
   process.stdout.write(message + os4.EOL);
@@ -27089,6 +27093,7 @@ function checkBinding(repo, codeCommit, head = "HEAD") {
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { join as join2 } from "node:path";
 var recordPath = (pr) => join2(STATE_DIR, "records", `pr-${pr}.json`);
+var sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 function canonicalJson(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (value && typeof value === "object") {
@@ -27106,12 +27111,19 @@ function verifySignature(record, secret) {
   return timingSafeEqual(Buffer.from(record.sig, "hex"), Buffer.from(mac(record, secret), "hex"));
 }
 
+// src/core/session.ts
+import { createHmac as createHmac2, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+var SIGNATURE_HEADER = "x-ci-signature";
+var sessionId = (repo, pr, headSha) => sha256(`${repo}|${pr}|${headSha}`).slice(0, 16);
+var tutorLink = (baseUrl, id) => `${baseUrl.replace(/\/+$/, "")}/s/${id}`;
+var signBody = (body, secret) => createHmac2("sha256", secret).update(body).digest("hex");
+
 // src/core/verify.ts
 function requiredLevel(input) {
   return input.labelLevel ?? input.policy.defaultLevel;
 }
-function fail(summary2, failures, notes, requiredLevel2) {
-  return { ok: false, summary: summary2, failures, notes, requiredLevel: requiredLevel2 };
+function fail(summary3, failures, notes, requiredLevel2) {
+  return { ok: false, summary: summary3, failures, notes, requiredLevel: requiredLevel2 };
 }
 function preflight(input) {
   const level = requiredLevel(input);
@@ -27177,50 +27189,122 @@ function checkEvidence(input) {
 var CHECKS = { assessment: checkAssessment, evidence: checkEvidence };
 
 // src/action/main.ts
-function run() {
-  const check = getInput("check", { required: true });
-  if (!CHECKS[check]) throw new Error(`input 'check' must be 'assessment' or 'evidence', got '${check}'`);
-  const secret = getInput("secret");
-  if (!secret) warning("No signing secret provided; every record will fail verification. Set the CI_SECRET repository secret.");
-  const repo = process.env.GITHUB_WORKSPACE || process.cwd();
+var TITLES = { assessment: "Human assessment", evidence: "Knowledge evidence", tutor: "Tutor" };
+function context() {
   const eventPath = process.env.GITHUB_EVENT_PATH;
   const event = eventPath && existsSync3(eventPath) ? JSON.parse(readFileSync2(eventPath, "utf8")) : {};
   const pr = event.pull_request?.number ?? event.number;
-  if (!pr) throw new Error("This check only runs on pull_request events.");
-  const labels = (event.pull_request?.labels ?? []).map((l) => l.name);
-  const file = join3(repo, recordPath(pr));
+  if (!pr) throw new Error("This action only runs on pull_request events.");
+  const repo = process.env.GITHUB_WORKSPACE || process.cwd();
+  const head = tryGit(repo, ["rev-parse", "HEAD"]);
+  const headSha = event.pull_request?.head?.sha ?? (head.ok ? head.out : "");
+  const repoName = event.repository?.full_name ?? process.env.GITHUB_REPOSITORY ?? "local/repo";
+  return { event, pr, repo, headSha, repoName, labels: (event.pull_request?.labels ?? []).map((l) => l.name) };
+}
+function checkInput(ctx, secret) {
+  const file = join3(ctx.repo, recordPath(ctx.pr));
   let record = null;
   let recordError;
   if (existsSync3(file)) {
     try {
       record = JSON.parse(readFileSync2(file, "utf8"));
     } catch (e) {
-      recordError = `${recordPath(pr)} is not valid JSON: ${e.message}`;
+      recordError = `${recordPath(ctx.pr)} is not valid JSON: ${e.message}`;
     }
   }
-  const result = CHECKS[check]({
-    pr,
-    labelLevel: levelFromLabels(labels),
-    policy: loadPolicy(repo),
+  return {
+    pr: ctx.pr,
+    labelLevel: levelFromLabels(ctx.labels),
+    policy: loadPolicy(ctx.repo),
     record,
     recordError,
     secret,
-    binding: (c) => checkBinding(repo, c)
-  });
-  const title = check === "assessment" ? "Human assessment" : "Knowledge evidence";
-  info(`continuous-intelligence / ${title} \u2014 PR #${pr} \u2014 labels: ${labels.join(", ") || "(none)"}`);
+    binding: (c) => checkBinding(ctx.repo, c, ctx.headSha || "HEAD")
+  };
+}
+async function summary2(lines) {
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  try {
+    await summary.addRaw(lines.join("\n")).write();
+  } catch {
+  }
+}
+async function registerTutor(ctx, secret, tutorUrl) {
+  const input = checkInput(ctx, secret);
+  const level = input.labelLevel ?? input.policy.defaultLevel;
+  if (!level || level === "exempt") return info(`No tutor needed (level: ${level ?? "none"}).`);
+  if (checkAssessment(input).ok) return info("A valid passing assessment is already recorded; no tutor session needed.");
+  if (!tutorUrl) return warning("No tutor-url configured; set the CI_TUTOR_URL repository variable.");
+  if (!secret) return warning("No secret; cannot register a tutor session.");
+  const pr = ctx.event.pull_request;
+  const baseSha = pr?.base?.sha;
+  const baseRef = pr?.base?.ref ?? "main";
+  let base = baseSha && tryGit(ctx.repo, ["cat-file", "-e", `${baseSha}^{commit}`]).ok ? baseSha : "";
+  if (!base) {
+    const mb = tryGit(ctx.repo, ["merge-base", `origin/${baseRef}`, ctx.headSha]);
+    if (!mb.ok) return warning(`Cannot compute the PR diff (no base commit). Use actions/checkout with fetch-depth: 0. ${mb.err}`);
+    base = mb.out;
+  }
+  const range = [base, ctx.headSha, "--", ".", `:(exclude)${STATE_DIR}`];
+  const diff = tryGit(ctx.repo, ["diff", ...range]);
+  const files = tryGit(ctx.repo, ["diff", "--name-only", ...range]);
+  if (!diff.ok || !files.ok) return warning(`git diff failed: ${!diff.ok ? diff.err : ""}`);
+  const payload = {
+    repo: ctx.repoName,
+    pr: ctx.pr,
+    title: pr?.title,
+    learner: pr?.user?.login ?? ctx.event.sender?.login ?? "unknown",
+    headRef: pr?.head?.ref ?? "",
+    headSha: ctx.headSha,
+    baseSha: base,
+    cloneUrl: ctx.event.repository?.clone_url ?? `https://github.com/${ctx.repoName}.git`,
+    level,
+    policy: input.policy,
+    diff: diff.out,
+    files: files.out.split("\n").filter(Boolean)
+  };
+  const body = JSON.stringify(payload);
+  try {
+    const res = await fetch(`${tutorUrl.replace(/\/+$/, "")}/api/sessions`, {
+      method: "POST",
+      body,
+      signal: AbortSignal.timeout(1e4),
+      headers: { "content-type": "application/json", [SIGNATURE_HEADER]: signBody(body, secret) }
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) return warning(`Tutor rejected the session (${res.status}): ${out.error ?? "unknown error"}`);
+    notice(`Learn and pass the assessment here: ${out.url}`, { title: "Open your tutor" });
+    info(`Tutor session ${out.created ? "created" : "already exists"} (${out.status}): ${out.url}`);
+    setOutput("tutor-url", out.url);
+    await summary2([`### \u{1F393} Open your tutor`, ``, `[${out.url}](${out.url})`, ``, `Level **${level}**. The coursework is generated on your machine with your Claude subscription.`]);
+  } catch (e) {
+    warning(`Tutor unreachable at ${tutorUrl}: ${e.message}. Start it with: continuous-intelligence tutor`, { title: "Tutor" });
+  }
+}
+async function run() {
+  const mode = getInput("check", { required: true });
+  if (!TITLES[mode]) throw new Error(`input 'check' must be 'assessment', 'evidence' or 'tutor', got '${mode}'`);
+  const secret = getInput("secret");
+  const tutorUrl = getInput("tutor-url");
+  const ctx = context();
+  info(`continuous-intelligence / ${TITLES[mode]} \u2014 ${ctx.repoName}#${ctx.pr} @ ${ctx.headSha.slice(0, 7)} \u2014 labels: ${ctx.labels.join(", ") || "(none)"}`);
+  if (mode === "tutor") return registerTutor(ctx, secret, tutorUrl);
+  if (!secret) warning("No signing secret provided; every record will fail verification. Set the CI_SECRET repository secret.");
+  const result = CHECKS[mode](checkInput(ctx, secret));
   for (const n of result.notes) info(`  ${n}`);
-  for (const f of result.failures) error(f, { title });
+  for (const f of result.failures) error(f, { title: TITLES[mode] });
   setOutput("passed", String(result.ok));
   setOutput("summary", result.summary);
-  if (result.ok) info(`\u2713 ${result.summary}`);
-  else setFailed(`\u2717 ${result.summary}`);
+  if (result.ok) return info(`\u2713 ${result.summary}`);
+  const exemptOrNoLevel = result.requiredLevel === void 0 || result.requiredLevel === "exempt";
+  if (tutorUrl && !exemptOrNoLevel) {
+    const link = tutorLink(tutorUrl, sessionId(ctx.repoName, ctx.pr, ctx.headSha));
+    error(`Learn the concepts and take your assessment at ${link}`, { title: "Open your tutor" });
+    await summary2([`### \u2717 ${TITLES[mode]}: ${result.summary}`, ...result.failures.map((f) => `- ${f}`), ``, `**Open your tutor:** [${link}](${link})`]);
+  }
+  setFailed(`\u2717 ${result.summary}`);
 }
-try {
-  run();
-} catch (e) {
-  setFailed(e.message);
-}
+run().catch((e) => setFailed(e.message));
 /*! Bundled license information:
 
 undici/lib/web/fetch/body.js:

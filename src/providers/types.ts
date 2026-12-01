@@ -32,10 +32,19 @@ export interface DiffInput {
   files: string[];
 }
 
+export interface Lesson {
+  conceptId: string;
+  title: string;
+  markdown: string;
+}
+
 export interface Provider {
   name: string;
   extractConcepts(input: DiffInput): Promise<Concept[]>;
-  generateQuestions(concepts: Concept[], level: AssessedLevel, input: DiffInput): Promise<Question[]>;
+  /** Diff-grounded lessons, one per concept, studied before the assessment. */
+  generateCoursework(concepts: Concept[], level: AssessedLevel, input: DiffInput): Promise<Lesson[]>;
+  /** `exclude`: prompts already asked in earlier attempts, so retakes get fresh questions. */
+  generateQuestions(concepts: Concept[], level: AssessedLevel, input: DiffInput, exclude?: string[]): Promise<Question[]>;
   gradeFreeText(question: Question, answer: string): Promise<Grade>;
   generateCourse(concepts: Concept[], misses: Array<{ question: Question; answer: string; feedback: string }>): Promise<string>;
 }

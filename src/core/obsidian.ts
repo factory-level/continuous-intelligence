@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse, stringify } from "yaml";
-import { isLevel, rank, type AssessedLevel } from "../core/levels.js";
-import { sha256 } from "../core/record.js";
+import { isLevel, rank, type AssessedLevel } from "./levels.js";
+import { sha256 } from "./record.js";
 import type { Concept } from "../providers/types.js";
 
 export const VAULT_FOLDER = "ContinuousIntelligence";

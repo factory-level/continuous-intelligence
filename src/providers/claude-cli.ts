@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { LEVEL_SPECS, type AssessedLevel } from "../core/levels.js";
-import type { Concept, DiffInput, Grade, Provider, Question } from "./types.js";
+import type { Concept, DiffInput, Grade, Lesson, Provider, Question } from "./types.js";
 
 /**
  * Uses the local `claude` CLI in headless mode, so generation runs on the developer's own
@@ -52,6 +52,11 @@ const questionSchema = {
 };
 
 const gradeSchema = { type: "object", required: ["score", "feedback"], properties: { score: { type: "number", minimum: 0, maximum: 1 }, feedback: { type: "string" } } };
+const courseworkSchema = {
+  type: "object", required: ["lessons"],
+  properties: { lessons: { type: "array", items: { type: "object", required: ["conceptId", "title", "markdown"],
+    properties: { conceptId: { type: "string" }, title: { type: "string" }, markdown: { type: "string" } } } } },
+};
 const courseSchema = { type: "object", required: ["markdown"], properties: { markdown: { type: "string" } } };
 
 export const claudeCliProvider: Provider = {
@@ -66,13 +71,24 @@ export const claudeCliProvider: Provider = {
     return res.concepts;
   },
 
-  async generateQuestions(concepts: Concept[], level: AssessedLevel, { diff }: DiffInput) {
+  async generateCoursework(concepts: Concept[], level: AssessedLevel, { diff }: DiffInput) {
+    const res = (await runClaude(
+      `You are a patient senior engineer tutoring the author of this pull request before they are assessed at level "${level}" (${LEVEL_SPECS[level].description}).\n` +
+      `Write one lesson per concept (Markdown, 250-500 words each). Ground each lesson in THIS diff: quote the relevant lines, explain what the code does and why, ` +
+      `name the pitfalls and failure modes, and include one small worked example. Teach understanding; do not write quiz questions or answers. ` +
+      `Use the given concept ids exactly.\n\nCONCEPTS:\n${JSON.stringify(concepts, null, 2)}\n\nDIFF:\n${clip(diff)}`,
+      courseworkSchema)) as { lessons: Lesson[] };
+    return res.lessons;
+  },
+
+  async generateQuestions(concepts: Concept[], level: AssessedLevel, { diff }: DiffInput, exclude: string[] = []) {
     const s = LEVEL_SPECS[level];
     const res = (await runClaude(
       `Write a personalized assessment for the author of this pull request. Level: ${level} (${s.description}).\n` +
       `For EACH concept write exactly ${s.mcq} "mcq" question(s) (4 choices, one correct, answerIndex 0-based), ${s.explain} "explain" question(s)` +
       `${s.debug ? ` and ${s.debug} "debug" question(s) (a realistic failure in THIS code to diagnose)` : ""}. ` +
-      `Ground every question in the actual diff, not generic trivia. For explain/debug questions give a rubric: 3-5 points a good answer covers.\n\n` +
+      `Ground every question in the actual diff, not generic trivia. For explain/debug questions give a rubric: 3-5 points a good answer covers.\n` +
+      (exclude.length ? `This is a retake: do NOT reuse or lightly reword any of these earlier questions:\n${exclude.map((p) => `- ${p}`).join("\n")}\n` : "") + `\n` +
       `CONCEPTS:\n${JSON.stringify(concepts, null, 2)}\n\nDIFF:\n${clip(diff)}`,
       questionSchema)) as { questions: Omit<Question, "id">[] };
     const counters = new Map<string, number>();

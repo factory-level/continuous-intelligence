@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
@@ -8,11 +8,13 @@ import { checkBinding } from "../core/binding.js";
 import { git, tryGit } from "../core/git.js";
 import { isLevel, LEVEL_SPECS, type AssessedLevel } from "../core/levels.js";
 import { loadPolicy, STATE_DIR } from "../core/policy.js";
-import { recordPath, signRecord, type AssessmentRecord, type Evidence } from "../core/record.js";
+import { recordPath, type AssessmentRecord } from "../core/record.js";
 import { checkAssessment, checkEvidence } from "../core/verify.js";
 import { getProvider } from "../providers/index.js";
-import type { Concept, DiffInput, Question } from "../providers/types.js";
-import { priorEvidence, writeConceptNote, writeCourse } from "./obsidian.js";
+import type { DiffInput, Question } from "../providers/types.js";
+import { writeCourse } from "../core/obsidian.js";
+import { evaluate, finalize, gradeOne, minExplanationChars, planConcepts, type GradedAnswer } from "../core/assessment.js";
+import { createTutor } from "../tutor/server.js";
 
 const CONFIG_DIR = join(homedir(), ".config", "continuous-intelligence");
 const SECRET_FILE = join(CONFIG_DIR, "secret");
@@ -25,15 +27,20 @@ Commands:
             [--provider claude|offline] [--answers <file.json>] [--learner <name>]
   course    --pr <n> [--vault <dir>] [--provider ...]     targeted lesson from your last failed attempt
   status    --pr <n> [--level <level>]                     run both merge checks locally
+  tutor     [--port 7420] [--host 127.0.0.1] [--public-url <url>] [--vault <dir>] [--provider ...]
+            browser tutor: PR checks register sessions; you learn and pass the assessment at the URL
+  tutor     install-service --vault <dir> [--port] [--host]   run the tutor as a systemd --user service
   secret    init                                           create the local signing secret
 
-Environment: CI_SECRET (signing secret), CI_OBSIDIAN_VAULT, CI_PROVIDER, CI_CLAUDE_MODEL`;
+Environment: CI_SECRET (signing secret), CI_OBSIDIAN_VAULT, CI_PROVIDER, CI_CLAUDE_MODEL,
+             CI_TUTOR_PORT, CI_TUTOR_HOST, CI_TUTOR_URL, CI_TUTOR_HOME`;
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     pr: { type: "string" }, level: { type: "string" }, base: { type: "string" }, vault: { type: "string" },
     provider: { type: "string" }, answers: { type: "string" }, learner: { type: "string" }, json: { type: "boolean" },
+    port: { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -111,7 +118,6 @@ async function cmdAssess() {
   if (!isLevel(levelArg) || levelArg === "exempt") die(`--level must be light, medium or comprehensive`);
   const level = levelArg as AssessedLevel;
   const spec = LEVEL_SPECS[level];
-  const minChars = policy.minExplanationChars[level] ?? spec.minExplanationChars;
 
   const dirty = git(root, ["status", "--porcelain"]).split("\n").filter(Boolean).filter((l) => !l.slice(3).startsWith(`${STATE_DIR}/`));
   if (dirty.length) die(`commit your code first; the assessment is bound to a commit.\n${dirty.join("\n")}`);
@@ -124,76 +130,83 @@ async function cmdAssess() {
   const input = diffInput(root);
   console.log(`Continuous Intelligence · PR #${pr} · level ${level} (${spec.description}) · provider ${provider.name}`);
   console.log(`Analyzing ${input.files.length} changed file(s)…`);
-  const all = (await provider.extractConcepts(input)).slice(0, spec.maxConcepts);
+  const concepts = await provider.extractConcepts(input);
+  const plan = planConcepts(vault, concepts, level, minExplanationChars(policy, level));
+  console.log(`Concepts: ${concepts.slice(0, spec.maxConcepts).map((c) => c.id).join(", ")}`);
+  if (plan.priorKnowledge.length) console.log(`Already demonstrated in your vault (skipped): ${plan.priorKnowledge.join(", ")}`);
 
-  const evidence: Evidence[] = [];
-  const priorKnowledge: string[] = [];
-  const toAssess: Concept[] = [];
-  for (const c of all) {
-    const prior = priorEvidence(vault, c.id, level, minChars);
-    if (prior) { priorKnowledge.push(c.id); evidence.push({ concept: c.id, source: "prior", ...prior }); }
-    else toAssess.push(c);
-  }
-  console.log(`Concepts: ${all.map((c) => c.id).join(", ")}`);
-  if (priorKnowledge.length) console.log(`Already demonstrated in your vault (skipped): ${priorKnowledge.join(", ")}`);
-
-  const questions = toAssess.length ? await provider.generateQuestions(toAssess, level, input) : [];
+  const questions = plan.toAssess.length ? await provider.generateQuestions(plan.toAssess, level, input) : [];
   const rl = answers ? null : createInterface({ input: process.stdin, output: process.stdout });
-  const results: Array<{ question: Question; answer: string; score: number; feedback: string }> = [];
+  const graded: GradedAnswer[] = [];
   try {
     for (const [i, q] of questions.entries()) {
-      const answer = await ask(rl, answers, q, i + 1, questions.length);
-      if (q.kind === "mcq") {
-        const ok = Number(answer) === q.answerIndex;
-        results.push({ question: q, answer: q.choices?.[Number(answer)] ?? answer, score: ok ? 1 : 0,
-          feedback: ok ? "Correct." : `Incorrect. Correct answer: ${q.choices?.[q.answerIndex!]}` });
-      } else {
-        const g = await provider.gradeFreeText(q, answer);
-        results.push({ question: q, answer, score: g.score, feedback: g.feedback });
-      }
-      const r = results.at(-1)!;
+      const r = await gradeOne(provider, q, await ask(rl, answers, q, i + 1, questions.length));
+      graded.push(r);
       console.log(`  ${r.score >= 0.7 ? "✓" : "✗"} ${Math.round(r.score * 100)}% — ${r.feedback}`);
     }
   } finally { rl?.close(); }
 
-  const score = results.length ? results.reduce((s, r) => s + r.score, 0) / results.length : 1;
-  const explanations = new Map<string, string>();
-  for (const r of results) if (r.question.kind !== "mcq") {
-    explanations.set(r.question.conceptId, [explanations.get(r.question.conceptId), r.answer].filter(Boolean).join("\n\n"));
-  }
-  const shortOnes = toAssess.filter((c) => (explanations.get(c.id) ?? "").trim().length < minChars);
-  const passed = score >= spec.passMark && shortOnes.length === 0;
-
-  if (passed) {
-    for (const c of toAssess) {
-      const qa = results.filter((r) => r.question.conceptId === c.id).map((r) => ({ q: r.question.prompt, a: r.answer, feedback: r.feedback }));
-      evidence.push({ concept: c.id, source: "assessment", ...writeConceptNote(vault, { concept: c, level, pr, explanation: explanations.get(c.id) ?? "", qa }) });
-    }
-  }
-
-  const record: AssessmentRecord = signRecord({
-    version: 1, pr, level, learner, codeCommit, concepts: toAssess.map((c) => c.id), priorKnowledge,
-    score: Math.round(score * 1000) / 1000, passed, evidence: passed ? evidence : [], provider: provider.name, ts: new Date().toISOString(),
-  }, secret());
+  const outcome = evaluate(level, policy, plan.toAssess, graded);
+  const record = finalize({ vault, pr, level, learner, codeCommit, provider: provider.name, secret: secret(), ...plan, graded, outcome });
   const recFile = join(root, recordPath(pr));
   mkdirSync(dirname(recFile), { recursive: true });
   writeFileSync(recFile, JSON.stringify(record, null, 2) + "\n");
   const stateIgnore = join(root, STATE_DIR, ".gitignore");
   if (!existsSync(stateIgnore)) writeFileSync(stateIgnore, "attempts/\n");
   mkdirSync(join(root, STATE_DIR, "attempts"), { recursive: true });
-  writeFileSync(join(root, STATE_DIR, "attempts", `pr-${pr}.json`), JSON.stringify({ provider: provider.name, level, concepts: toAssess,
-    misses: results.filter((r) => r.score < 0.7) }, null, 2));
+  writeFileSync(join(root, STATE_DIR, "attempts", `pr-${pr}.json`), JSON.stringify({ provider: provider.name, level, concepts: plan.toAssess,
+    misses: outcome.misses }, null, 2));
 
-  console.log(`\nScore ${Math.round(score * 100)}% (pass mark ${Math.round(spec.passMark * 100)}%) → ${passed ? "PASSED" : "NOT PASSED"}`);
-  if (shortOnes.length) console.log(`Explanations under ${minChars} chars for: ${shortOnes.map((c) => c.id).join(", ")}`);
+  console.log(`\nScore ${Math.round(outcome.score * 100)}% (pass mark ${Math.round(outcome.passMark * 100)}%) → ${outcome.passed ? "PASSED" : "NOT PASSED"}`);
+  if (outcome.shortConcepts.length) console.log(`Explanations under ${outcome.minChars} chars for: ${outcome.shortConcepts.join(", ")}`);
   console.log(`Record: ${recordPath(pr)}`);
-  if (passed) {
+  if (outcome.passed) {
     console.log(`Knowledge notes written to ${vault}/ContinuousIntelligence/`);
     console.log(`Next: git add ${recordPath(pr)} && git commit -m "Record assessment for #${pr}" && git push`);
   } else {
     console.log(`Next: continuous-intelligence course --pr ${pr}   then reassess.`);
     process.exitCode = 1;
   }
+}
+
+async function cmdTutor() {
+  if (positionals[1] === "install-service") return installService();
+  const port = Number(opt.port ?? process.env.CI_TUTOR_PORT ?? 7420);
+  const host = opt.host ?? process.env.CI_TUTOR_HOST ?? "127.0.0.1";
+  const home = resolve(process.env.CI_TUTOR_HOME ?? join(homedir(), ".local", "share", "continuous-intelligence"));
+  const publicUrl = opt["public-url"] ?? process.env.CI_TUTOR_URL ?? `http://${host === "0.0.0.0" ? hostname() : host}:${port}`;
+  const provider = getProvider(opt.provider);
+  const { server } = createTutor({ provider, vault: vaultDir(), secret: secret(), home, publicUrl });
+  server.listen(port, host, () => {
+    console.log(`continuous-intelligence tutor on http://${host}:${port}  (links: ${publicUrl}, provider: ${provider.name}, data: ${home})`);
+  });
+  const stop = () => server.close(() => process.exit(0));
+  process.on("SIGINT", stop); process.on("SIGTERM", stop);
+}
+
+function installService() {
+  const unitDir = join(homedir(), ".config", "systemd", "user");
+  mkdirSync(unitDir, { recursive: true });
+  const cli = resolve(process.argv[1]);
+  const vault = opt.vault ?? process.env.CI_OBSIDIAN_VAULT ?? die("pass --vault <dir> so the service knows your Obsidian vault");
+  const args = [`--vault ${resolve(vault)}`, opt.port && `--port ${opt.port}`, opt.host && `--host ${opt.host}`, opt["public-url"] && `--public-url ${opt["public-url"]}`]
+    .filter(Boolean).join(" ");
+  const unit = `[Unit]
+Description=continuous-intelligence tutor (uses your Claude subscription)
+After=network-online.target
+
+[Service]
+ExecStart=${process.execPath} ${cli} tutor ${args}
+Environment=PATH=${process.env.PATH}
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+`;
+  writeFileSync(join(unitDir, "continuous-intelligence-tutor.service"), unit);
+  console.log(`Wrote ${join(unitDir, "continuous-intelligence-tutor.service")}
+Enable it:   systemctl --user daemon-reload && systemctl --user enable --now continuous-intelligence-tutor
+Keep it running after logout:   loginctl enable-linger $USER`);
 }
 
 async function cmdCourse() {
@@ -235,7 +248,7 @@ function cmdSecret() {
   console.log(`Created ${SECRET_FILE}\nAdd it to the repository: gh secret set CI_SECRET < ${SECRET_FILE}`);
 }
 
-const commands: Record<string, () => unknown> = { concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
+const commands: Record<string, () => unknown> = { tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
 const cmd = positionals[0];
 if (opt.help || !cmd || !commands[cmd]) { console.log(HELP); process.exit(cmd && !opt.help ? 2 : 0); }
 try { await commands[cmd](); } catch (e) { die((e as Error).message); }

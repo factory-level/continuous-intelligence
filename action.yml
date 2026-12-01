@@ -4,14 +4,18 @@ author: "continuous-intelligence"
 branding: { icon: "book-open", color: "purple" }
 inputs:
   check:
-    description: "Which check to run: 'assessment' (Human assessment) or 'evidence' (Knowledge evidence)."
+    description: "'tutor' (register a tutor session), 'assessment' (Human assessment) or 'evidence' (Knowledge evidence)."
     required: true
   secret:
-    description: "HMAC secret that signs assessment records (store as the CI_SECRET repository secret)."
+    description: "HMAC secret that signs assessment records and tutor requests (the CI_SECRET repository secret)."
+    required: false
+  tutor-url:
+    description: "Base URL of your continuous-intelligence tutor, e.g. http://127.0.0.1:7420. Failing checks link to it."
     required: false
 outputs:
   passed: { description: "'true' when the check passed." }
   summary: { description: "One-line result." }
+  tutor-url: { description: "Tutor session URL (tutor mode)." }
 runs:
   using: "node24"
   main: "dist/index.js"

@@ -39,6 +39,14 @@ export const offlineProvider: Provider = {
     return found.length ? found : [concept(GENERIC, [...added.keys()])];
   },
 
+  async generateCoursework(concepts: Concept[]) {
+    return concepts.map((c) => {
+      const e = byId.get(c.id) ?? GENERIC;
+      const files = c.files.length ? `\n\n**Where it appears in this PR:** ${c.files.map((f) => `\`${f}\``).join(", ")}` : "";
+      return { conceptId: c.id, title: e.title, markdown: `${e.summary}\n\n${e.lesson}${files}` };
+    });
+  },
+
   async generateQuestions(concepts: Concept[], level: AssessedLevel) {
     const spec = LEVEL_SPECS[level];
     const qs: Question[] = [];

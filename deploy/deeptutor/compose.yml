@@ -1,0 +1,28 @@
+# One shared DeepTutor instance (unmodified upstream image) for every repo that installs the
+# continuous-intelligence action. Data lives in ./data (gitignored).
+name: ci-deeptutor
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["./data/redis:/data"]
+  deeptutor:
+    image: ghcr.io/hkuds/deeptutor:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8001:8001"   # API
+      - "127.0.0.1:3782:3782"   # web UI
+    volumes:
+      - ./data:/app/data
+      - ./data/user/workspace:/workspace
+      # Your Claude Code login (Linux stores it in ~/.claude/.credentials.json). DeepTutor's
+      # built-in `claude_code` provider runs Claude via claude-agent-sdk on this subscription.
+      - ${HOME}/.claude:/home/deeptutor/.claude
+    environment:
+      - DEEPTUTOR_WORKSPACE_ROOT=/workspace
+      - DEEPTUTOR_WORKSPACE_ALLOWED_ROOTS=/workspace
+      - DEEPTUTOR_EXTRAS=claude-code   # installs claude-agent-sdk (re-applied on each start)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach the claude bridge on the host
+    depends_on: [redis]

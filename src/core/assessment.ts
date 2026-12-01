@@ -1,7 +1,7 @@
 /** Assessment rules shared by the CLI (`assess`) and the browser tutor. */
 import { LEVEL_SPECS, type AssessedLevel } from "./levels.js";
 import type { Policy } from "./policy.js";
-import { signRecord, type AssessmentRecord, type Evidence } from "./record.js";
+import { sha256, signRecord, type AssessmentRecord, type Evidence } from "./record.js";
 import { priorEvidence, writeConceptNote } from "./obsidian.js";
 import type { Concept, Provider, Question } from "../providers/types.js";
 
@@ -28,12 +28,12 @@ export const minExplanationChars = (policy: Policy, level: AssessedLevel) =>
   policy.minExplanationChars[level] ?? LEVEL_SPECS[level].minExplanationChars;
 
 /** Splits concepts into ones to assess and ones already demonstrated in the vault. */
-export function planConcepts(vault: string, concepts: Concept[], level: AssessedLevel, minChars: number) {
+export function planConcepts(vault: string | undefined, concepts: Concept[], level: AssessedLevel, minChars: number) {
   const toAssess: Concept[] = [];
   const priorKnowledge: string[] = [];
   const evidence: Evidence[] = [];
   for (const c of concepts.slice(0, LEVEL_SPECS[level].maxConcepts)) {
-    const prior = priorEvidence(vault, c.id, level, minChars);
+    const prior = vault ? priorEvidence(vault, c.id, level, minChars) : null;
     if (prior) { priorKnowledge.push(c.id); evidence.push({ concept: c.id, source: "prior", ...prior }); }
     else toAssess.push(c);
   }
@@ -73,7 +73,9 @@ export function evaluate(level: AssessedLevel, policy: Policy, toAssess: Concept
 
 /** Writes Obsidian notes on a pass and returns the signed record (written for passes and fails alike). */
 export function finalize(args: {
-  vault: string; pr: number; level: AssessedLevel; learner: string; codeCommit: string; provider: string; secret: string;
+  /** Obsidian vault (deprecated). Without one, evidence points at `evidenceRef` (e.g. the DeepTutor session). */
+  vault?: string;
+  evidenceRef?: (conceptId: string) => string; pr: number; level: AssessedLevel; learner: string; codeCommit: string; provider: string; secret: string;
   toAssess: Concept[]; priorKnowledge: string[]; priorEvidence: Evidence[]; graded: GradedAnswer[]; outcome: Outcome;
 }): AssessmentRecord {
   const { outcome: o } = args;
@@ -81,8 +83,10 @@ export function finalize(args: {
   if (o.passed) {
     for (const c of args.toAssess) {
       const qa = args.graded.filter((r) => r.question.conceptId === c.id).map((r) => ({ q: r.question.prompt, a: r.answer, feedback: r.feedback }));
-      evidence.push({ concept: c.id, source: "assessment",
-        ...writeConceptNote(args.vault, { concept: c, level: args.level, pr: args.pr, explanation: o.explanations.get(c.id) ?? "", qa }) });
+      const explanation = (o.explanations.get(c.id) ?? "").trim();
+      evidence.push({ concept: c.id, source: "assessment", ...(args.vault
+        ? writeConceptNote(args.vault, { concept: c, level: args.level, pr: args.pr, explanation, qa })
+        : { notePath: args.evidenceRef?.(c.id) ?? "record", sha256: sha256(explanation), chars: explanation.length }) });
     }
   }
   return signRecord({

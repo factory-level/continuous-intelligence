@@ -11,7 +11,14 @@ import { renderIndex, renderMarkdown, renderSessionPage } from "./ui.js";
 
 export interface TutorOptions {
   provider: Provider;
-  vault: string;
+  /** Builds a session-specific provider (e.g. DeepTutor, which keeps per-repo/per-PR state). */
+  providerFor?: (s: Session, save: () => void) => Provider;
+  /** Called after each graded attempt (e.g. to record it in DeepTutor's question notebook). */
+  onGraded?: (s: Session, attemptN: number, graded: Awaited<ReturnType<typeof gradeAll>>) => Promise<void>;
+  /** Where evidence points when there is no vault. */
+  evidenceRef?: (s: Session, conceptId: string) => string;
+  /** Obsidian vault (deprecated; optional). */
+  vault?: string;
   secret: string;
   /** Holds sessions/ and repos/. */
   home: string;
@@ -62,6 +69,7 @@ export function publicView(s: Session) {
       results: a.graded!.map((g) => ({ prompt: g.question.prompt, kind: g.question.kind, conceptId: g.question.conceptId, answer: g.answer, score: g.score, feedback: g.feedback })),
       remedialHtml: a.remedial ? renderMarkdown(a.remedial) : undefined, remedialPath: a.remedialPath,
     })),
+    deeptutor: s.dt,
     record: s.record ? { score: s.record.score, level: s.record.level, concepts: s.record.concepts, priorKnowledge: s.record.priorKnowledge, evidence: s.record.evidence } : undefined,
     push: s.push,
   };
@@ -71,6 +79,13 @@ export function createTutor(opts: TutorOptions) {
   const store = new SessionStore(join(opts.home, "sessions"));
   const log = opts.log ?? ((m: string) => console.log(`[tutor] ${m}`));
   const busy = new Set<string>();
+  const providers = new Map<string, Provider>();
+  const prov = (s: Session): Provider => {
+    if (!opts.providerFor) return opts.provider;
+    let pr = providers.get(s.id);
+    if (!pr) { pr = opts.providerFor(s, () => store.save(s)); providers.set(s.id, pr); }
+    return pr;
+  };
 
   const input = (s: Session) => ({ diff: s.payload.diff, files: s.payload.files });
 
@@ -80,8 +95,8 @@ export function createTutor(opts: TutorOptions) {
   }
 
   function complete(s: Session, graded: Parameters<typeof finalize>[0]["graded"], outcome: Parameters<typeof finalize>[0]["outcome"]) {
-    s.record = finalize({ vault: opts.vault, pr: s.payload.pr, level: s.payload.level, learner: s.payload.learner, codeCommit: s.payload.headSha,
-      provider: opts.provider.name, secret: opts.secret, toAssess: s.toAssess, priorKnowledge: s.priorKnowledge, priorEvidence: s.priorEvidence, graded, outcome });
+    s.record = finalize({ vault: opts.vault, evidenceRef: (c) => opts.evidenceRef?.(s, c) ?? "record", pr: s.payload.pr, level: s.payload.level, learner: s.payload.learner, codeCommit: s.payload.headSha,
+      provider: prov(s).name, secret: opts.secret, toAssess: s.toAssess, priorKnowledge: s.priorKnowledge, priorEvidence: s.priorEvidence, graded, outcome });
     s.activity = "Pushing the signed record to the PR branch"; store.save(s);
     s.push = pushRecord(join(opts.home, "repos"), s.payload, s.record);
     log(`${s.id} ${s.push.message}`);
@@ -92,16 +107,16 @@ export function createTutor(opts: TutorOptions) {
     busy.add(s.id);
     try {
       const { level, policy } = s.payload;
-      await step(s, "Identifying the concepts this PR depends on", async () => { s.concepts = await opts.provider.extractConcepts(input(s)); });
+      await step(s, "Identifying the concepts this PR depends on", async () => { s.concepts = await prov(s).extractConcepts(input(s)); });
       const plan = planConcepts(opts.vault, s.concepts, level, minExplanationChars(policy, level));
       Object.assign(s, { toAssess: plan.toAssess, priorKnowledge: plan.priorKnowledge, priorEvidence: plan.priorEvidence });
       if (s.toAssess.length === 0) {
         complete(s, [], evaluate(level, policy, [], []));
         return;
       }
-      await step(s, "Writing your coursework from the diff", async () => { s.lessons = await opts.provider.generateCoursework(s.toAssess, level, input(s)); });
+      await step(s, "Writing your coursework from the diff", async () => { s.lessons = await prov(s).generateCoursework(s.toAssess, level, input(s)); });
       await step(s, "Preparing your assessment", async () => {
-        s.attempts.push({ n: 1, questions: await opts.provider.generateQuestions(s.toAssess, level, input(s)) });
+        s.attempts.push({ n: 1, questions: await prov(s).generateQuestions(s.toAssess, level, input(s)) });
       });
       s.status = "ready"; s.activity = undefined; store.save(s);
     } catch (e) {
@@ -116,17 +131,20 @@ export function createTutor(opts: TutorOptions) {
     try {
       const { level, policy } = s.payload;
       let graded: Awaited<ReturnType<typeof gradeAll>> = [];
-      await step(s, "Grading your answers", async () => { graded = await gradeAll(opts.provider, attempt.questions, answers); });
+      await step(s, "Grading your answers", async () => { graded = await gradeAll(prov(s), attempt.questions, answers); });
       const outcome = evaluate(level, policy, s.toAssess, graded);
       Object.assign(attempt, { graded, score: outcome.score, passed: outcome.passed, shortConcepts: outcome.shortConcepts });
+      if (opts.onGraded) {
+        try { await opts.onGraded(s, attempt.n, graded); } catch (e) { log(`${s.id} could not record attempt: ${(e as Error).message}`); }
+      }
       if (outcome.passed) { complete(s, graded, outcome); return; }
       await step(s, "Writing a course for the gaps in your answers", async () => {
-        attempt.remedial = await opts.provider.generateCourse(s.toAssess, outcome.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })));
-        try { attempt.remedialPath = writeCourse(opts.vault, s.payload.pr, attempt.remedial); } catch { /* vault optional for courses */ }
+        attempt.remedial = await prov(s).generateCourse(s.toAssess, outcome.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })));
+        if (opts.vault) { try { attempt.remedialPath = writeCourse(opts.vault, s.payload.pr, attempt.remedial); } catch { /* best effort */ } }
       });
       await step(s, "Preparing fresh questions for your retake", async () => {
         const asked = s.attempts.flatMap((a) => a.questions.map((q) => q.prompt));
-        s.attempts.push({ n: attempt.n + 1, questions: await opts.provider.generateQuestions(s.toAssess, level, input(s), asked) });
+        s.attempts.push({ n: attempt.n + 1, questions: await prov(s).generateQuestions(s.toAssess, level, input(s), asked) });
       });
       s.status = "ready"; s.activity = undefined; store.save(s);
     } catch (e) {
@@ -156,7 +174,8 @@ export function createTutor(opts: TutorOptions) {
       if (existing && existing.status !== "error") return json(res, 200, { id, url, status: existing.status, created: false });
       const now = new Date().toISOString();
       const s: Session = { id, payload: p, status: "generating", concepts: [], toAssess: [], priorKnowledge: [], priorEvidence: [], lessons: [], attempts: [],
-        provider: opts.provider.name, createdAt: now, updatedAt: now };
+        provider: "", createdAt: now, updatedAt: now };
+      s.provider = prov(s).name;
       store.save(s);
       log(`${id} registered ${p.repo}#${p.pr} @ ${p.headSha.slice(0, 7)} (${p.level}) → ${url}`);
       void generate(s);

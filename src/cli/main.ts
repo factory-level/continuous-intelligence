@@ -15,6 +15,8 @@ import type { DiffInput, Question } from "../providers/types.js";
 import { writeCourse } from "../core/obsidian.js";
 import { evaluate, finalize, gradeOne, minExplanationChars, planConcepts, type GradedAnswer } from "../core/assessment.js";
 import { createTutor } from "../tutor/server.js";
+import { DeepTutor } from "../tutor/deeptutor.js";
+import { deepTutorProvider, recordAttempt } from "../providers/deeptutor.js";
 
 const CONFIG_DIR = join(homedir(), ".config", "continuous-intelligence");
 const SECRET_FILE = join(CONFIG_DIR, "secret");
@@ -27,7 +29,9 @@ Commands:
             [--provider claude|offline] [--answers <file.json>] [--learner <name>]
   course    --pr <n> [--vault <dir>] [--provider ...]     targeted lesson from your last failed attempt
   status    --pr <n> [--level <level>]                     run both merge checks locally
-  tutor     [--port 7420] [--host 127.0.0.1] [--public-url <url>] [--vault <dir>] [--provider ...]
+  tutor     --backend deeptutor --deeptutor-workspaces <dir> [--deeptutor-api http://127.0.0.1:8001] [--deeptutor-ui http://127.0.0.1:3782]
+            bridge to ONE shared DeepTutor instance for every repo (DeepTutor tracks learning; no Obsidian)
+  tutor     [--backend local] [--port 7420] [--host 127.0.0.1] [--public-url <url>] [--vault <dir>] [--provider ...]
             browser tutor: PR checks register sessions; you learn and pass the assessment at the URL
   tutor     install-service --vault <dir> [--port] [--host]   run the tutor as a systemd --user service
   secret    init                                           create the local signing secret
@@ -40,7 +44,7 @@ const { values: opt, positionals } = parseArgs({
   options: {
     pr: { type: "string" }, level: { type: "string" }, base: { type: "string" }, vault: { type: "string" },
     provider: { type: "string" }, answers: { type: "string" }, learner: { type: "string" }, json: { type: "boolean" },
-    port: { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
+    port: { type: "string" }, backend: { type: "string" }, "deeptutor-api": { type: "string" }, "deeptutor-ui": { type: "string" }, "deeptutor-workspaces": { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -175,10 +179,33 @@ async function cmdTutor() {
   const host = opt.host ?? process.env.CI_TUTOR_HOST ?? "127.0.0.1";
   const home = resolve(process.env.CI_TUTOR_HOME ?? join(homedir(), ".local", "share", "continuous-intelligence"));
   const publicUrl = opt["public-url"] ?? process.env.CI_TUTOR_URL ?? `http://${host === "0.0.0.0" ? hostname() : host}:${port}`;
-  const provider = getProvider(opt.provider);
-  const { server } = createTutor({ provider, vault: vaultDir(), secret: secret(), home, publicUrl });
+  const backend = opt.backend ?? process.env.CI_TUTOR_BACKEND ?? "local";
+  let server: import("node:http").Server;
+  if (backend === "deeptutor") {
+    const deeptutor = new DeepTutor({
+      apiUrl: opt["deeptutor-api"] ?? process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001",
+      uiUrl: opt["deeptutor-ui"] ?? process.env.CI_DEEPTUTOR_UI ?? "http://127.0.0.1:3782",
+      workspaceHostDir: resolve(opt["deeptutor-workspaces"] ?? process.env.CI_DEEPTUTOR_WORKSPACES ?? die("pass --deeptutor-workspaces <host dir mounted at /workspace in the DeepTutor container>")),
+      token: process.env.CI_DEEPTUTOR_TOKEN,
+    });
+    if (!(await deeptutor.health())) die(`DeepTutor is not reachable at ${deeptutor.o.apiUrl}`);
+    const base = getProvider(opt.provider ?? "claude");
+    ({ server } = createTutor({
+      provider: base, secret: secret(), home, publicUrl,
+      providerFor: (s, save) => deepTutorProvider(deeptutor, base, s.payload, s, save),
+      onGraded: async (s, n, graded) => {
+        if (!s.dt) return;
+        const r = await recordAttempt(deeptutor, s.dt, n, graded);
+        console.log(`[tutor] ${s.id} attempt ${n} recorded in DeepTutor notebook (${r.notebook_count} entries)`);
+      },
+      evidenceRef: (s, c) => `${s.dt?.link ?? "deeptutor"}#${c}`,
+    }));
+  } else if (backend === "local") {
+    const provider = getProvider(opt.provider);
+    ({ server } = createTutor({ provider, vault: vaultDir(), secret: secret(), home, publicUrl }));
+  } else return die(`--backend must be deeptutor or local`);
   server.listen(port, host, () => {
-    console.log(`continuous-intelligence tutor on http://${host}:${port}  (links: ${publicUrl}, provider: ${provider.name}, data: ${home})`);
+    console.log(`continuous-intelligence tutor (${backend}) on http://${host}:${port}  (links: ${publicUrl}, data: ${home})`);
   });
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGINT", stop); process.on("SIGTERM", stop);

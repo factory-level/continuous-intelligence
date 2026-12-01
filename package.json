@@ -14,7 +14,8 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:act": "bash test/act/run.sh"
+    "test:act": "bash test/act/run.sh",
+    "test:e2e": "bash test/e2e/two-repos.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

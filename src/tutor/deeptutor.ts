@@ -1,0 +1,198 @@
+/**
+ * Minimal client for an unmodified DeepTutor (HKUDS/DeepTutor) server.
+ * DeepTutor runs its LLM on your Claude subscription via its built-in `claude_code` provider.
+ */
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+export interface QaPair {
+  question_id: string;
+  question: string;
+  question_type: string;
+  options?: Record<string, string> | null;
+  correct_answer: string;
+  explanation?: string;
+  difficulty?: string;
+}
+
+export interface TurnResult {
+  sessionId: string;
+  turnId: string;
+  /** Final assistant text for chat turns. */
+  text: string;
+  qaPairs: QaPair[];
+}
+
+export interface NotebookEntry {
+  session_id: string;
+  turn_id: string;
+  question_id: string;
+  question: string;
+  question_type: string;
+  user_answer: string;
+  correct_answer: string;
+  is_correct: boolean;
+  options?: Record<string, string>;
+  explanation?: string;
+}
+
+export interface DeepTutorOptions {
+  /** Backend API, e.g. http://127.0.0.1:8001 */
+  apiUrl: string;
+  /** Web UI the learner opens, e.g. http://127.0.0.1:3782 */
+  uiUrl: string;
+  /** Host directory mounted as the container's workspace root. */
+  workspaceHostDir: string;
+  /** That root as seen inside the container. */
+  workspaceContainerDir?: string;
+  /** Optional bearer token when DeepTutor auth is enabled. */
+  token?: string;
+}
+
+/** A turn fails if DeepTutor sends nothing for this long (it streams progress while working). */
+const TURN_IDLE_MS = 4 * 60_000;
+
+export class DeepTutor {
+  private wsCache = new Map<string, string>();
+  constructor(readonly o: DeepTutorOptions) {}
+
+  private headers(ws?: string): Record<string, string> {
+    return { "content-type": "application/json", ...(ws ? { "x-deeptutor-workspace": ws } : {}),
+      ...(this.o.token ? { authorization: `Bearer ${this.o.token}` } : {}) };
+  }
+
+  private async api<T>(path: string, init: RequestInit & { ws?: string } = {}): Promise<T> {
+    const res = await fetch(`${this.o.apiUrl}${path}`, { ...init, headers: { ...this.headers(init.ws), ...(init.headers as object) } });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`DeepTutor ${init.method ?? "GET"} ${path} → ${res.status}: ${text.slice(0, 300)}`);
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+
+  private wsUrl(path: string, workspace?: string) {
+    const u = new URL(path, this.o.apiUrl.replace(/^http/, "ws"));
+    if (workspace) u.searchParams.set("dt_workspace", workspace);
+    if (this.o.token) u.searchParams.set("token", this.o.token);
+    return u.toString();
+  }
+
+  async health(): Promise<boolean> {
+    try { return (await fetch(`${this.o.apiUrl}/health/ready`)).ok; } catch { return false; }
+  }
+
+  /** One DeepTutor workspace per repository: its own sessions, question notebook and history. */
+  async ensureWorkspace(repo: string): Promise<string> {
+    const cached = this.wsCache.get(repo);
+    if (cached) return cached;
+    const name = `ci: ${repo}`;
+    const list = await this.api<{ workspaces: Array<{ workspace_id: string; display_name: string; archived?: boolean }> }>("/api/settings/workspace/registrations");
+    let id = list.workspaces.find((w) => w.display_name === name && !w.archived)?.workspace_id;
+    if (!id) {
+      const slug = repo.replace(/[^\w.-]+/g, "__");
+      const hostDir = join(this.o.workspaceHostDir, "ci", slug);
+      if (!existsSync(hostDir)) mkdirSync(hostDir, { recursive: true });
+      const res = await this.api<{ workspace: { workspace_id: string } }>("/api/settings/workspace/registrations", {
+        method: "POST",
+        body: JSON.stringify({ name, path: `${this.o.workspaceContainerDir ?? "/workspace"}/ci/${slug}`,
+          instructions: `Learning workspace for pull requests in ${repo}. The learner must understand the code they merge.` }),
+      });
+      id = res.workspace.workspace_id;
+    }
+    this.wsCache.set(repo, id);
+    return id;
+  }
+
+  /**
+   * Runs one unified turn (protocol 2.0) and waits for it to finish. Retries turns that Claude's
+   * safety classifier rejects. Those are intermittent false positives on security-heavy code reviews.
+   */
+  async runTurn(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object }): Promise<TurnResult> {
+    for (let attempt = 1; ; attempt++) {
+      try { return await this.runTurnOnce(workspace, req); } catch (e) {
+        const msg = (e as Error).message;
+        if (attempt >= 3 || !/safeguards|safety classifier/i.test(msg)) throw e;
+        await new Promise((r) => setTimeout(r, 2000 * attempt));
+      }
+    }
+  }
+
+  private runTurnOnce(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object }): Promise<TurnResult> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl("/ws", workspace));
+      const out: TurnResult = { sessionId: req.sessionId ?? "", turnId: "", text: "", qaPairs: [] };
+      let settled = false, lastError = "";
+      let idle: ReturnType<typeof setTimeout>;
+      const finish = (err?: Error) => {
+        if (settled) return; settled = true; clearTimeout(idle);
+        try { ws.close(); } catch { /* already closed */ }
+        if (err) reject(err); else resolve(out);
+      };
+      const arm = () => { clearTimeout(idle); idle = setTimeout(() => finish(new Error(`DeepTutor ${req.capability} turn went silent for ${TURN_IDLE_MS / 1000}s`)), TURN_IDLE_MS); };
+      arm();
+      ws.onopen = () => ws.send(JSON.stringify({ type: "start_turn", protocol_version: "2.0", content: req.content, capability: req.capability,
+        knowledge_bases: [], tools: [], ...(req.sessionId ? { session_id: req.sessionId } : {}), ...(req.config ? { config: req.config } : {}) }));
+      ws.onmessage = (m) => {
+        arm();
+        const e = JSON.parse(String(m.data));
+        if (e.session_id) out.sessionId = e.session_id;
+        if (e.turn_id) out.turnId = e.turn_id;
+        if (e.type === "result") {
+          const md = e.metadata ?? {};
+          out.text = md.response ?? out.text;
+          out.qaPairs = (md.summary?.results ?? []).map((r: { qa_pair: QaPair }) => r.qa_pair).filter(Boolean);
+        }
+        if (e.type === "error") lastError = String(e.content || JSON.stringify(e.metadata ?? {})).slice(0, 400);
+        if (e.type === "done") {
+          const status = e.metadata?.status;
+          if (status && status !== "completed") finish(new Error(`DeepTutor ${req.capability} turn ${status}: ${lastError || "no detail"}`));
+          else if (req.capability === "deep_question" && !out.qaPairs.length) finish(new Error(`DeepTutor produced no quiz: ${lastError || "empty result"}`));
+          else finish();
+        }
+      };
+      ws.onerror = () => finish(new Error(`cannot reach DeepTutor at ${this.o.apiUrl}`));
+      ws.onclose = (ev) => finish(new Error(`DeepTutor closed the ${req.capability} turn before it finished (code ${ev.code})${lastError ? `: ${lastError}` : ""}`));
+    });
+  }
+
+
+  /** DeepTutor's AI judge (on your Claude subscription). Returns 1 / 0.5 / 0 from its ✅ ⚠️ ❌ verdict. */
+  judge(workspace: string, q: QaPair, userAnswer: string): Promise<{ score: number; feedback: string }> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl("/ws/questions/judge", workspace));
+      let text = "";
+      const timer = setTimeout(() => { ws.close(); reject(new Error("DeepTutor judge timed out")); }, 5 * 60_000);
+      ws.onopen = () => ws.send(JSON.stringify({ question: q.question, question_type: q.question_type, options: q.options ?? null,
+        correct_answer: q.correct_answer, explanation: q.explanation ?? "", user_answer: userAnswer, language: "en" }));
+      ws.onmessage = (m) => {
+        const e = JSON.parse(String(m.data));
+        if (e.type === "text") text += e.content;
+        if (e.type === "error") { clearTimeout(timer); ws.close(); reject(new Error(`judge: ${e.content}`)); }
+        if (e.type === "done") {
+          clearTimeout(timer); ws.close();
+          const first = text.trim().split("\n")[0] ?? "";
+          const score = first.includes("✅") ? 1 : first.includes("⚠") ? 0.5 : 0;
+          resolve({ score, feedback: first.replace(/\*\*/g, "").slice(0, 300) });
+        }
+      };
+      ws.onerror = () => { clearTimeout(timer); reject(new Error("cannot reach DeepTutor judge")); };
+    });
+  }
+
+  chatLink(workspace: string, sessionId: string) {
+    return `${this.o.uiUrl.replace(/\/+$/, "")}/chat/${sessionId}?dt_workspace=${workspace}`;
+  }
+}
+
+export interface QuizResultItem {
+  question_id: string; question: string; question_type: string; options: Record<string, string>;
+  user_answer: string; correct_answer: string; explanation: string; difficulty: string; is_correct: boolean;
+}
+
+/** Records quiz answers in DeepTutor's question notebook, the same call its own QuizViewer makes. */
+export async function recordQuizResults(dt: DeepTutor, workspace: string, sessionId: string, turnId: string, answers: QuizResultItem[]) {
+  const res = await fetch(`${dt.o.apiUrl}/api/sessions/${sessionId}/quiz-results`, {
+    method: "POST", body: JSON.stringify({ answers, turn_id: turnId }),
+    headers: { "content-type": "application/json", "x-deeptutor-workspace": workspace, ...(dt.o.token ? { authorization: `Bearer ${dt.o.token}` } : {}) },
+  });
+  if (!res.ok) throw new Error(`DeepTutor quiz-results → ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return (await res.json()) as { recorded: boolean; notebook_count: number };
+}

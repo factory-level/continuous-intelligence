@@ -1,0 +1,3 @@
+{
+  "llm": { "provider": "claude_code", "model": "sonnet" }
+}

@@ -21,6 +21,13 @@ export type SessionStatus = "generating" | "ready" | "grading" | "passed" | "err
 
 export interface PushResult { ok: boolean; message: string; commit?: string; recordJson?: string }
 
+/** Where this PR's lessons and learning record live in the shared DeepTutor instance. */
+export interface DeepTutorState {
+  workspace: string;
+  sessionId: string;
+  link: string;
+}
+
 export interface Session {
   id: string;
   payload: SessionPayload;
@@ -37,6 +44,8 @@ export interface Session {
   record?: AssessmentRecord;
   push?: PushResult;
   provider: string;
+  /** Present when DeepTutor is the tutor backend. */
+  dt?: DeepTutorState;
   createdAt: string;
   updatedAt: string;
 }

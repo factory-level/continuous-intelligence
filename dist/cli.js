@@ -7367,9 +7367,9 @@ var require_dist = __commonJS({
 });
 
 // src/cli/main.ts
-import { existsSync as existsSync5, mkdirSync as mkdirSync4, readFileSync as readFileSync4, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync5, readFileSync as readFileSync4, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname as dirname3, join as join7, resolve } from "node:path";
+import { dirname as dirname3, join as join8, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -8008,7 +8008,7 @@ function planConcepts(vault, concepts, level, minChars) {
   const priorKnowledge = [];
   const evidence = [];
   for (const c of concepts.slice(0, LEVEL_SPECS[level].maxConcepts)) {
-    const prior = priorEvidence(vault, c.id, level, minChars);
+    const prior = vault ? priorEvidence(vault, c.id, level, minChars) : null;
     if (prior) {
       priorKnowledge.push(c.id);
       evidence.push({ concept: c.id, source: "prior", ...prior });
@@ -8060,11 +8060,8 @@ function finalize(args) {
   if (o.passed) {
     for (const c of args.toAssess) {
       const qa = args.graded.filter((r) => r.question.conceptId === c.id).map((r) => ({ q: r.question.prompt, a: r.answer, feedback: r.feedback }));
-      evidence.push({
-        concept: c.id,
-        source: "assessment",
-        ...writeConceptNote(args.vault, { concept: c, level: args.level, pr: args.pr, explanation: o.explanations.get(c.id) ?? "", qa })
-      });
+      const explanation = (o.explanations.get(c.id) ?? "").trim();
+      evidence.push({ concept: c.id, source: "assessment", ...args.vault ? writeConceptNote(args.vault, { concept: c, level: args.level, pr: args.pr, explanation, qa }) : { notePath: args.evidenceRef?.(c.id) ?? "record", sha256: sha256(explanation), chars: explanation.length } });
     }
   }
   return signRecord({
@@ -9801,7 +9798,7 @@ h1{font-size:26px;line-height:1.25;margin:4px 0 6px}h2{font-size:20px;margin:0 0
 .steps span.on{border-color:var(--accent);color:var(--ink);font-weight:600}.steps span.done{color:var(--ok)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:14px 0}
 .lesson{border-left:3px solid var(--accent)}.lesson pre{background:var(--code);padding:12px;border-radius:8px;overflow:auto;font-size:14px}
-code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.92em}pre code{background:none;padding:0}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.92em;overflow-wrap:anywhere}pre{max-width:100%;overflow:auto}main{overflow-wrap:break-word}pre code{background:none;padding:0}
 label.check{display:flex;gap:8px;align-items:center;margin-top:12px;font-weight:600;cursor:pointer}
 button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 18px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
 button[disabled]{opacity:.45;cursor:not-allowed}button.secondary{background:transparent;color:var(--ink);border:1px solid var(--line)}
@@ -9833,6 +9830,8 @@ const ID=${JSON.stringify(id)};
 let S=null, view=null, timer=null;
 const $=(h)=>{const t=document.createElement("template");t.innerHTML=h.trim();return t.content};
 const esc=(s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","'":"&#39;"})[c]);
+// Inline \`code\` in model-written prompts, choices and feedback (escaped first).
+const fmt=(s)=>esc(s).replace(/\`([^\`]+)\`/g,"<code>$1</code>");
 const pct=(n)=>Math.round((n??0)*100)+"%";
 const key=(k)=>"ci-tutor:"+ID+":"+k;
 const store={get(k){try{return JSON.parse(localStorage.getItem(key(k))||"null")}catch{return null}},set(k,v){try{localStorage.setItem(key(k),JSON.stringify(v))}catch{}}};
@@ -9851,7 +9850,7 @@ function header(){
 }
 function concepts(){
   if(!S.concepts.length) return "";
-  return \`<div class="card"><h2>What this PR asks you to understand</h2><ul class="concepts">\${S.concepts.map(c=>\`<li><strong>\${esc(c.title)}</strong>\${c.prior?' <span class="badge">already demonstrated in your vault</span>':""}<br><span class="muted">\${esc(c.summary)}</span></li>\`).join("")}</ul></div>\`;
+  return \`<div class="card"><h2>What this PR asks you to understand</h2><ul class="concepts">\${S.concepts.map(c=>\`<li><strong>\${esc(c.title)}</strong>\${c.prior?' <span class="badge">already demonstrated in your vault</span>':""}<br><span class="muted">\${fmt(c.summary)}</span></li>\`).join("")}</ul></div>\`;
 }
 function busy(){ return \`<div class="card"><p><span class="spin"></span>\${esc(S.activity||"Working\u2026")}</p><p class="muted">Your Claude subscription is generating this on your machine. This usually takes under a minute.</p></div>\`; }
 function lessons(){
@@ -9863,8 +9862,8 @@ function lessons(){
 }
 function lastFailed(){ const h=S.history.at(-1); return h && !h.passed ? h : null; }
 function results(h){
-  return h.results.map(r=>\`<div class="result"><div class="mark \${r.score>=0.7?"good":"poor"}">\${pct(r.score)}</div><div><div>\${esc(r.prompt)}</div>
-    <div class="muted">Your answer: \${esc(r.answer).slice(0,600)}</div><div>\${esc(r.feedback)}</div></div></div>\`).join("");
+  return h.results.map(r=>\`<div class="result"><div class="mark \${r.score>=0.7?"good":"poor"}">\${pct(r.score)}</div><div><div>\${fmt(r.prompt)}</div>
+    <div class="muted">Your answer: \${esc(r.answer).slice(0,600)}</div><div>\${fmt(r.feedback)}</div></div></div>\`).join("");
 }
 function failed(h){
   return \`<div class="banner bad"><h2>Attempt \${h.n}: \${pct(h.score)} \u2014 not yet</h2><p>You need \${pct(S.passMark)}\${h.shortConcepts?.length?", and explanations of at least "+S.minChars+" characters per concept":""}. Study the course below, then retake with fresh questions.</p></div>
@@ -9875,8 +9874,8 @@ function failed(h){
 function assess(){
   const a=S.attempt, d=store.get("draft-"+a.n)||{};
   const qs=a.questions.map((q,i)=>{
-    const head=\`<div class="kind">Question \${i+1} of \${a.questions.length} \xB7 \${q.kind==="mcq"?"multiple choice":q.kind==="debug"?"debugging exercise":"explain in your own words"}</div><h3>\${esc(q.prompt)}</h3>\`;
-    if(q.kind==="mcq") return \`<div class="q">\${head}\${q.choices.map((c,j)=>\`<label class="choice"><input type="radio" name="\${esc(q.id)}" value="\${j}" \${String(d[q.id])===String(j)?"checked":""}><span>\${esc(c)}</span></label>\`).join("")}</div>\`;
+    const head=\`<div class="kind">Question \${i+1} of \${a.questions.length} \xB7 \${q.kind==="mcq"?"multiple choice":q.kind==="debug"?"debugging exercise":"explain in your own words"}</div><h3>\${fmt(q.prompt)}</h3>\`;
+    if(q.kind==="mcq") return \`<div class="q">\${head}\${q.choices.map((c,j)=>\`<label class="choice"><input type="radio" name="\${esc(q.id)}" value="\${j}" \${String(d[q.id])===String(j)?"checked":""}><span>\${fmt(c)}</span></label>\`).join("")}</div>\`;
     return \`<div class="q">\${head}<textarea name="\${esc(q.id)}" data-explain="\${q.kind==="explain"?1:0}" placeholder="Explain it as you would to a teammate reviewing this PR.">\${esc(d[q.id]||"")}</textarea><div class="count" data-count="\${esc(q.id)}"></div></div>\`;
   }).join("");
   return \`<form id="quiz" class="card"><h2>Assessment \xB7 attempt \${a.n}</h2><p class="muted">Explanations are saved to your Obsidian vault as evidence when you pass. Minimum \${S.minChars} characters of explanation per concept.</p>\${qs}
@@ -9975,8 +9974,8 @@ function publicView(s) {
     levelDescription: LEVEL_SPECS[p.level].description,
     passMark: LEVEL_SPECS[p.level].passMark,
     minChars: minExplanationChars(p.policy, p.level),
-    concepts: s.concepts.map((c) => ({ id: c.id, title: c.title, summary: c.summary, files: c.files, prior: s.priorKnowledge.includes(c.id) })),
-    lessons: s.lessons.map((l3) => ({ conceptId: l3.conceptId, title: l3.title, html: renderMarkdown(l3.markdown) })),
+    concepts: (s.toAssess.length || s.priorKnowledge.length ? s.concepts.filter((c) => s.priorKnowledge.includes(c.id) || s.toAssess.some((t) => t.id === c.id)) : s.concepts).map((c) => ({ id: c.id, title: c.title, summary: c.summary, files: c.files, prior: s.priorKnowledge.includes(c.id) })),
+    lessons: s.lessons.map((l3) => ({ conceptId: l3.conceptId, title: l3.title, html: renderMarkdown(l3.markdown.replace(/^\s*#{1,2} [^\n]*\n+/, "")) })),
     attempt: open ? { n: open.n, questions: open.questions.map(({ id, conceptId, kind, prompt, choices }) => ({ id, conceptId, kind, prompt, choices })) } : null,
     history: s.attempts.filter((a) => a.graded).map((a) => ({
       n: a.n,
@@ -9987,6 +9986,7 @@ function publicView(s) {
       remedialHtml: a.remedial ? renderMarkdown(a.remedial) : void 0,
       remedialPath: a.remedialPath
     })),
+    deeptutor: s.dt,
     record: s.record ? { score: s.record.score, level: s.record.level, concepts: s.record.concepts, priorKnowledge: s.record.priorKnowledge, evidence: s.record.evidence } : void 0,
     push: s.push
   };
@@ -9995,6 +9995,16 @@ function createTutor(opts) {
   const store = new SessionStore(join6(opts.home, "sessions"));
   const log = opts.log ?? ((m) => console.log(`[tutor] ${m}`));
   const busy = /* @__PURE__ */ new Set();
+  const providers = /* @__PURE__ */ new Map();
+  const prov = (s) => {
+    if (!opts.providerFor) return opts.provider;
+    let pr = providers.get(s.id);
+    if (!pr) {
+      pr = opts.providerFor(s, () => store.save(s));
+      providers.set(s.id, pr);
+    }
+    return pr;
+  };
   const input = (s) => ({ diff: s.payload.diff, files: s.payload.files });
   async function step(s, activity, fn) {
     s.activity = activity;
@@ -10005,11 +10015,12 @@ function createTutor(opts) {
   function complete(s, graded, outcome) {
     s.record = finalize({
       vault: opts.vault,
+      evidenceRef: (c) => opts.evidenceRef?.(s, c) ?? "record",
       pr: s.payload.pr,
       level: s.payload.level,
       learner: s.payload.learner,
       codeCommit: s.payload.headSha,
-      provider: opts.provider.name,
+      provider: prov(s).name,
       secret: opts.secret,
       toAssess: s.toAssess,
       priorKnowledge: s.priorKnowledge,
@@ -10030,7 +10041,7 @@ function createTutor(opts) {
     try {
       const { level, policy } = s.payload;
       await step(s, "Identifying the concepts this PR depends on", async () => {
-        s.concepts = await opts.provider.extractConcepts(input(s));
+        s.concepts = await prov(s).extractConcepts(input(s));
       });
       const plan = planConcepts(opts.vault, s.concepts, level, minExplanationChars(policy, level));
       Object.assign(s, { toAssess: plan.toAssess, priorKnowledge: plan.priorKnowledge, priorEvidence: plan.priorEvidence });
@@ -10039,10 +10050,10 @@ function createTutor(opts) {
         return;
       }
       await step(s, "Writing your coursework from the diff", async () => {
-        s.lessons = await opts.provider.generateCoursework(s.toAssess, level, input(s));
+        s.lessons = await prov(s).generateCoursework(s.toAssess, level, input(s));
       });
       await step(s, "Preparing your assessment", async () => {
-        s.attempts.push({ n: 1, questions: await opts.provider.generateQuestions(s.toAssess, level, input(s)) });
+        s.attempts.push({ n: 1, questions: await prov(s).generateQuestions(s.toAssess, level, input(s)) });
       });
       s.status = "ready";
       s.activity = void 0;
@@ -10064,24 +10075,33 @@ function createTutor(opts) {
       const { level, policy } = s.payload;
       let graded = [];
       await step(s, "Grading your answers", async () => {
-        graded = await gradeAll(opts.provider, attempt.questions, answers);
+        graded = await gradeAll(prov(s), attempt.questions, answers);
       });
       const outcome = evaluate(level, policy, s.toAssess, graded);
       Object.assign(attempt, { graded, score: outcome.score, passed: outcome.passed, shortConcepts: outcome.shortConcepts });
+      if (opts.onGraded) {
+        try {
+          await opts.onGraded(s, attempt.n, graded);
+        } catch (e) {
+          log(`${s.id} could not record attempt: ${e.message}`);
+        }
+      }
       if (outcome.passed) {
         complete(s, graded, outcome);
         return;
       }
       await step(s, "Writing a course for the gaps in your answers", async () => {
-        attempt.remedial = await opts.provider.generateCourse(s.toAssess, outcome.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })));
-        try {
-          attempt.remedialPath = writeCourse(opts.vault, s.payload.pr, attempt.remedial);
-        } catch {
+        attempt.remedial = await prov(s).generateCourse(s.toAssess, outcome.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })));
+        if (opts.vault) {
+          try {
+            attempt.remedialPath = writeCourse(opts.vault, s.payload.pr, attempt.remedial);
+          } catch {
+          }
         }
       });
       await step(s, "Preparing fresh questions for your retake", async () => {
         const asked = s.attempts.flatMap((a) => a.questions.map((q2) => q2.prompt));
-        s.attempts.push({ n: attempt.n + 1, questions: await opts.provider.generateQuestions(s.toAssess, level, input(s), asked) });
+        s.attempts.push({ n: attempt.n + 1, questions: await prov(s).generateQuestions(s.toAssess, level, input(s), asked) });
       });
       s.status = "ready";
       s.activity = void 0;
@@ -10100,6 +10120,10 @@ function createTutor(opts) {
     const url = new URL(req.url ?? "/", "http://tutor");
     const path = url.pathname;
     const m = /^\/(api\/)?s\/([0-9a-f]{16})(\/submit)?$/.exec(path);
+    if (path === "/favicon.ico") {
+      res.writeHead(204);
+      return res.end();
+    }
     if (req.method === "GET" && path === "/healthz") return json(res, 200, { ok: true, provider: opts.provider.name });
     if (req.method === "GET" && path === "/") return send(res, 200, renderIndex(store.list().map(publicView)), "text/html");
     if (req.method === "POST" && path === "/api/sessions") {
@@ -10127,10 +10151,11 @@ function createTutor(opts) {
         priorEvidence: [],
         lessons: [],
         attempts: [],
-        provider: opts.provider.name,
+        provider: "",
         createdAt: now,
         updatedAt: now
       };
+      s.provider = prov(s).name;
       store.save(s);
       log(`${id} registered ${p.repo}#${p.pr} @ ${p.headSha.slice(0, 7)} (${p.level}) \u2192 ${url2}`);
       void generate(s);
@@ -10168,9 +10193,275 @@ function createTutor(opts) {
   return { server, store };
 }
 
+// src/tutor/deeptutor.ts
+import { existsSync as existsSync5, mkdirSync as mkdirSync4 } from "node:fs";
+import { join as join7 } from "node:path";
+var TURN_IDLE_MS = 4 * 6e4;
+var DeepTutor = class {
+  constructor(o) {
+    this.o = o;
+  }
+  o;
+  wsCache = /* @__PURE__ */ new Map();
+  headers(ws) {
+    return {
+      "content-type": "application/json",
+      ...ws ? { "x-deeptutor-workspace": ws } : {},
+      ...this.o.token ? { authorization: `Bearer ${this.o.token}` } : {}
+    };
+  }
+  async api(path, init = {}) {
+    const res = await fetch(`${this.o.apiUrl}${path}`, { ...init, headers: { ...this.headers(init.ws), ...init.headers } });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`DeepTutor ${init.method ?? "GET"} ${path} \u2192 ${res.status}: ${text.slice(0, 300)}`);
+    return text ? JSON.parse(text) : {};
+  }
+  wsUrl(path, workspace) {
+    const u = new URL(path, this.o.apiUrl.replace(/^http/, "ws"));
+    if (workspace) u.searchParams.set("dt_workspace", workspace);
+    if (this.o.token) u.searchParams.set("token", this.o.token);
+    return u.toString();
+  }
+  async health() {
+    try {
+      return (await fetch(`${this.o.apiUrl}/health/ready`)).ok;
+    } catch {
+      return false;
+    }
+  }
+  /** One DeepTutor workspace per repository: its own sessions, question notebook and history. */
+  async ensureWorkspace(repo) {
+    const cached = this.wsCache.get(repo);
+    if (cached) return cached;
+    const name = `ci: ${repo}`;
+    const list = await this.api("/api/settings/workspace/registrations");
+    let id = list.workspaces.find((w) => w.display_name === name && !w.archived)?.workspace_id;
+    if (!id) {
+      const slug = repo.replace(/[^\w.-]+/g, "__");
+      const hostDir = join7(this.o.workspaceHostDir, "ci", slug);
+      if (!existsSync5(hostDir)) mkdirSync4(hostDir, { recursive: true });
+      const res = await this.api("/api/settings/workspace/registrations", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          path: `${this.o.workspaceContainerDir ?? "/workspace"}/ci/${slug}`,
+          instructions: `Learning workspace for pull requests in ${repo}. The learner must understand the code they merge.`
+        })
+      });
+      id = res.workspace.workspace_id;
+    }
+    this.wsCache.set(repo, id);
+    return id;
+  }
+  /**
+   * Runs one unified turn (protocol 2.0) and waits for it to finish. Retries turns that Claude's
+   * safety classifier rejects. Those are intermittent false positives on security-heavy code reviews.
+   */
+  async runTurn(workspace, req) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.runTurnOnce(workspace, req);
+      } catch (e) {
+        const msg = e.message;
+        if (attempt >= 3 || !/safeguards|safety classifier/i.test(msg)) throw e;
+        await new Promise((r) => setTimeout(r, 2e3 * attempt));
+      }
+    }
+  }
+  runTurnOnce(workspace, req) {
+    return new Promise((resolve2, reject) => {
+      const ws = new WebSocket(this.wsUrl("/ws", workspace));
+      const out = { sessionId: req.sessionId ?? "", turnId: "", text: "", qaPairs: [] };
+      let settled = false, lastError = "";
+      let idle;
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(idle);
+        try {
+          ws.close();
+        } catch {
+        }
+        if (err) reject(err);
+        else resolve2(out);
+      };
+      const arm = () => {
+        clearTimeout(idle);
+        idle = setTimeout(() => finish(new Error(`DeepTutor ${req.capability} turn went silent for ${TURN_IDLE_MS / 1e3}s`)), TURN_IDLE_MS);
+      };
+      arm();
+      ws.onopen = () => ws.send(JSON.stringify({
+        type: "start_turn",
+        protocol_version: "2.0",
+        content: req.content,
+        capability: req.capability,
+        knowledge_bases: [],
+        tools: [],
+        ...req.sessionId ? { session_id: req.sessionId } : {},
+        ...req.config ? { config: req.config } : {}
+      }));
+      ws.onmessage = (m) => {
+        arm();
+        const e = JSON.parse(String(m.data));
+        if (e.session_id) out.sessionId = e.session_id;
+        if (e.turn_id) out.turnId = e.turn_id;
+        if (e.type === "result") {
+          const md2 = e.metadata ?? {};
+          out.text = md2.response ?? out.text;
+          out.qaPairs = (md2.summary?.results ?? []).map((r) => r.qa_pair).filter(Boolean);
+        }
+        if (e.type === "error") lastError = String(e.content || JSON.stringify(e.metadata ?? {})).slice(0, 400);
+        if (e.type === "done") {
+          const status = e.metadata?.status;
+          if (status && status !== "completed") finish(new Error(`DeepTutor ${req.capability} turn ${status}: ${lastError || "no detail"}`));
+          else if (req.capability === "deep_question" && !out.qaPairs.length) finish(new Error(`DeepTutor produced no quiz: ${lastError || "empty result"}`));
+          else finish();
+        }
+      };
+      ws.onerror = () => finish(new Error(`cannot reach DeepTutor at ${this.o.apiUrl}`));
+      ws.onclose = (ev) => finish(new Error(`DeepTutor closed the ${req.capability} turn before it finished (code ${ev.code})${lastError ? `: ${lastError}` : ""}`));
+    });
+  }
+  /** DeepTutor's AI judge (on your Claude subscription). Returns 1 / 0.5 / 0 from its ✅ ⚠️ ❌ verdict. */
+  judge(workspace, q2, userAnswer) {
+    return new Promise((resolve2, reject) => {
+      const ws = new WebSocket(this.wsUrl("/ws/questions/judge", workspace));
+      let text = "";
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error("DeepTutor judge timed out"));
+      }, 5 * 6e4);
+      ws.onopen = () => ws.send(JSON.stringify({
+        question: q2.question,
+        question_type: q2.question_type,
+        options: q2.options ?? null,
+        correct_answer: q2.correct_answer,
+        explanation: q2.explanation ?? "",
+        user_answer: userAnswer,
+        language: "en"
+      }));
+      ws.onmessage = (m) => {
+        const e = JSON.parse(String(m.data));
+        if (e.type === "text") text += e.content;
+        if (e.type === "error") {
+          clearTimeout(timer);
+          ws.close();
+          reject(new Error(`judge: ${e.content}`));
+        }
+        if (e.type === "done") {
+          clearTimeout(timer);
+          ws.close();
+          const first = text.trim().split("\n")[0] ?? "";
+          const score = first.includes("\u2705") ? 1 : first.includes("\u26A0") ? 0.5 : 0;
+          resolve2({ score, feedback: first.replace(/\*\*/g, "").slice(0, 300) });
+        }
+      };
+      ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("cannot reach DeepTutor judge"));
+      };
+    });
+  }
+  chatLink(workspace, sessionId2) {
+    return `${this.o.uiUrl.replace(/\/+$/, "")}/chat/${sessionId2}?dt_workspace=${workspace}`;
+  }
+};
+async function recordQuizResults(dt2, workspace, sessionId2, turnId, answers) {
+  const res = await fetch(`${dt2.o.apiUrl}/api/sessions/${sessionId2}/quiz-results`, {
+    method: "POST",
+    body: JSON.stringify({ answers, turn_id: turnId }),
+    headers: { "content-type": "application/json", "x-deeptutor-workspace": workspace, ...dt2.o.token ? { authorization: `Bearer ${dt2.o.token}` } : {} }
+  });
+  if (!res.ok) throw new Error(`DeepTutor quiz-results \u2192 ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return await res.json();
+}
+
+// src/providers/deeptutor.ts
+var MAX_DIFF = 4e4;
+var clip2 = (d) => d.length > MAX_DIFF ? `${d.slice(0, MAX_DIFF)}
+[diff truncated]` : d;
+function deepTutorProvider(dt2, base, p, state, onChange) {
+  async function turn(content) {
+    const workspace = state.dt?.workspace ?? await dt2.ensureWorkspace(p.repo);
+    const r = await dt2.runTurn(workspace, { capability: "chat", content, sessionId: state.dt?.sessionId || void 0 });
+    if (!state.dt?.sessionId) {
+      state.dt = { workspace, sessionId: r.sessionId, link: dt2.chatLink(workspace, r.sessionId) };
+      onChange();
+    }
+    return r.text;
+  }
+  const linkLine = () => `
+
+---
+**Keep learning in DeepTutor:** [open this lesson and ask follow-up questions](${state.dt.link})`;
+  return {
+    name: "deeptutor",
+    extractConcepts: (input) => base.extractConcepts(input),
+    generateQuestions: (c, level, input, exclude) => base.generateQuestions(c, level, input, exclude),
+    async generateCoursework(concepts, level, input) {
+      const text = await turn(
+        `I wrote pull request #${p.pr} "${p.title ?? ""}" in ${p.repo}, largely with AI help. Before I can merge it I must pass a "${level}" knowledge assessment (${LEVEL_SPECS[level].description}).
+
+Teach me these concepts, grounded in the actual diff below: quote the relevant lines, explain what the code does and why, the design decisions, the pitfalls and failure modes, and give a small worked example for each. Use one "## " heading per concept. Don't quiz me.
+
+Concepts:
+${concepts.map((c) => `- ${c.title}: ${c.summary}`).join("\n")}
+
+\`\`\`diff
+${clip2(input.diff)}
+\`\`\``
+      );
+      return [{ conceptId: "deeptutor-lesson", title: `DeepTutor lesson: ${p.title ?? `PR #${p.pr}`}`, markdown: text + linkLine() }];
+    },
+    async gradeFreeText(q2, answer) {
+      try {
+        return await dt2.judge(state.dt.workspace, {
+          question_id: q2.id,
+          question: q2.prompt,
+          question_type: "written",
+          options: null,
+          correct_answer: (q2.rubric ?? []).join("; ") || "A correct, complete explanation grounded in the PR's code.",
+          explanation: ""
+        }, answer);
+      } catch {
+        return base.gradeFreeText(q2, answer);
+      }
+    },
+    async generateCourse(_concepts, misses) {
+      const text = await turn(`I didn't pass the assessment yet. These are the answers I got wrong or only partly right, with the grader's feedback:
+
+` + misses.map((m) => `- Q: ${m.question.prompt}
+  My answer: ${m.answer || "(blank)"}
+  Feedback: ${m.feedback}`).join("\n") + `
+
+Teach me what I misunderstood, with examples from this PR's code. Don't quiz me.`);
+      return text + linkLine();
+    }
+  };
+}
+async function recordAttempt(dt2, state, attemptN, graded) {
+  const letters = "ABCDEFGH";
+  return recordQuizResults(dt2, state.workspace, state.sessionId, `ci-attempt-${attemptN}`, graded.map((g) => {
+    const q2 = g.question;
+    const options = Object.fromEntries((q2.choices ?? []).map((c, i) => [letters[i], c]));
+    const userIdx = q2.choices ? q2.choices.indexOf(g.answer) : -1;
+    return {
+      question_id: `${q2.id}#${attemptN}`,
+      question: q2.prompt,
+      question_type: q2.kind === "mcq" ? "choice" : "written",
+      options,
+      user_answer: q2.kind === "mcq" ? userIdx >= 0 ? letters[userIdx] : g.answer : g.answer,
+      correct_answer: q2.kind === "mcq" ? letters[q2.answerIndex ?? 0] : (q2.rubric ?? []).join("; "),
+      explanation: "",
+      difficulty: "",
+      is_correct: g.score >= 0.7
+    };
+  }));
+}
+
 // src/cli/main.ts
-var CONFIG_DIR = join7(homedir(), ".config", "continuous-intelligence");
-var SECRET_FILE = join7(CONFIG_DIR, "secret");
+var CONFIG_DIR = join8(homedir(), ".config", "continuous-intelligence");
+var SECRET_FILE = join8(CONFIG_DIR, "secret");
 var HELP = `continuous-intelligence \u2014 Continuous Intelligence Continuous Development
 
 Commands:
@@ -10179,7 +10470,9 @@ Commands:
             [--provider claude|offline] [--answers <file.json>] [--learner <name>]
   course    --pr <n> [--vault <dir>] [--provider ...]     targeted lesson from your last failed attempt
   status    --pr <n> [--level <level>]                     run both merge checks locally
-  tutor     [--port 7420] [--host 127.0.0.1] [--public-url <url>] [--vault <dir>] [--provider ...]
+  tutor     --backend deeptutor --deeptutor-workspaces <dir> [--deeptutor-api http://127.0.0.1:8001] [--deeptutor-ui http://127.0.0.1:3782]
+            bridge to ONE shared DeepTutor instance for every repo (DeepTutor tracks learning; no Obsidian)
+  tutor     [--backend local] [--port 7420] [--host 127.0.0.1] [--public-url <url>] [--vault <dir>] [--provider ...]
             browser tutor: PR checks register sessions; you learn and pass the assessment at the URL
   tutor     install-service --vault <dir> [--port] [--host]   run the tutor as a systemd --user service
   secret    init                                           create the local signing secret
@@ -10198,6 +10491,10 @@ var { values: opt, positionals } = parseArgs({
     learner: { type: "string" },
     json: { type: "boolean" },
     port: { type: "string" },
+    backend: { type: "string" },
+    "deeptutor-api": { type: "string" },
+    "deeptutor-ui": { type: "string" },
+    "deeptutor-workspaces": { type: "string" },
     host: { type: "string" },
     "public-url": { type: "string" },
     help: { type: "boolean", short: "h" }
@@ -10210,7 +10507,7 @@ var die = (msg) => {
 };
 function secret() {
   if (process.env.CI_SECRET) return process.env.CI_SECRET;
-  if (existsSync5(SECRET_FILE)) return readFileSync4(SECRET_FILE, "utf8").trim();
+  if (existsSync6(SECRET_FILE)) return readFileSync4(SECRET_FILE, "utf8").trim();
   return die(`no signing secret. Run 'continuous-intelligence secret init' or set CI_SECRET.`);
 }
 function prNumber() {
@@ -10221,7 +10518,7 @@ function vaultDir() {
   const v2 = opt.vault ?? process.env.CI_OBSIDIAN_VAULT;
   if (!v2) return die("no Obsidian vault. Pass --vault <dir> or set CI_OBSIDIAN_VAULT.");
   const dir = resolve(v2.replace(/^~(?=\/)/, homedir()));
-  return existsSync5(dir) ? dir : die(`vault not found: ${dir}`);
+  return existsSync6(dir) ? dir : die(`vault not found: ${dir}`);
 }
 function diffInput(root) {
   const base = opt.base ?? (tryGit(root, ["rev-parse", "--verify", "origin/main"]).ok ? "origin/main" : "main");
@@ -10308,13 +10605,13 @@ ${dirty.join("\n")}`);
   }
   const outcome = evaluate(level, policy, plan.toAssess, graded);
   const record = finalize({ vault, pr, level, learner, codeCommit, provider: provider.name, secret: secret(), ...plan, graded, outcome });
-  const recFile = join7(root, recordPath(pr));
-  mkdirSync4(dirname3(recFile), { recursive: true });
+  const recFile = join8(root, recordPath(pr));
+  mkdirSync5(dirname3(recFile), { recursive: true });
   writeFileSync4(recFile, JSON.stringify(record, null, 2) + "\n");
-  const stateIgnore = join7(root, STATE_DIR, ".gitignore");
-  if (!existsSync5(stateIgnore)) writeFileSync4(stateIgnore, "attempts/\n");
-  mkdirSync4(join7(root, STATE_DIR, "attempts"), { recursive: true });
-  writeFileSync4(join7(root, STATE_DIR, "attempts", `pr-${pr}.json`), JSON.stringify({
+  const stateIgnore = join8(root, STATE_DIR, ".gitignore");
+  if (!existsSync6(stateIgnore)) writeFileSync4(stateIgnore, "attempts/\n");
+  mkdirSync5(join8(root, STATE_DIR, "attempts"), { recursive: true });
+  writeFileSync4(join8(root, STATE_DIR, "attempts", `pr-${pr}.json`), JSON.stringify({
     provider: provider.name,
     level,
     concepts: plan.toAssess,
@@ -10336,20 +10633,46 @@ async function cmdTutor() {
   if (positionals[1] === "install-service") return installService();
   const port = Number(opt.port ?? process.env.CI_TUTOR_PORT ?? 7420);
   const host = opt.host ?? process.env.CI_TUTOR_HOST ?? "127.0.0.1";
-  const home = resolve(process.env.CI_TUTOR_HOME ?? join7(homedir(), ".local", "share", "continuous-intelligence"));
+  const home = resolve(process.env.CI_TUTOR_HOME ?? join8(homedir(), ".local", "share", "continuous-intelligence"));
   const publicUrl = opt["public-url"] ?? process.env.CI_TUTOR_URL ?? `http://${host === "0.0.0.0" ? hostname() : host}:${port}`;
-  const provider = getProvider(opt.provider);
-  const { server } = createTutor({ provider, vault: vaultDir(), secret: secret(), home, publicUrl });
+  const backend = opt.backend ?? process.env.CI_TUTOR_BACKEND ?? "local";
+  let server;
+  if (backend === "deeptutor") {
+    const deeptutor = new DeepTutor({
+      apiUrl: opt["deeptutor-api"] ?? process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001",
+      uiUrl: opt["deeptutor-ui"] ?? process.env.CI_DEEPTUTOR_UI ?? "http://127.0.0.1:3782",
+      workspaceHostDir: resolve(opt["deeptutor-workspaces"] ?? process.env.CI_DEEPTUTOR_WORKSPACES ?? die("pass --deeptutor-workspaces <host dir mounted at /workspace in the DeepTutor container>")),
+      token: process.env.CI_DEEPTUTOR_TOKEN
+    });
+    if (!await deeptutor.health()) die(`DeepTutor is not reachable at ${deeptutor.o.apiUrl}`);
+    const base = getProvider(opt.provider ?? "claude");
+    ({ server } = createTutor({
+      provider: base,
+      secret: secret(),
+      home,
+      publicUrl,
+      providerFor: (s, save) => deepTutorProvider(deeptutor, base, s.payload, s, save),
+      onGraded: async (s, n, graded) => {
+        if (!s.dt) return;
+        const r = await recordAttempt(deeptutor, s.dt, n, graded);
+        console.log(`[tutor] ${s.id} attempt ${n} recorded in DeepTutor notebook (${r.notebook_count} entries)`);
+      },
+      evidenceRef: (s, c) => `${s.dt?.link ?? "deeptutor"}#${c}`
+    }));
+  } else if (backend === "local") {
+    const provider = getProvider(opt.provider);
+    ({ server } = createTutor({ provider, vault: vaultDir(), secret: secret(), home, publicUrl }));
+  } else return die(`--backend must be deeptutor or local`);
   server.listen(port, host, () => {
-    console.log(`continuous-intelligence tutor on http://${host}:${port}  (links: ${publicUrl}, provider: ${provider.name}, data: ${home})`);
+    console.log(`continuous-intelligence tutor (${backend}) on http://${host}:${port}  (links: ${publicUrl}, data: ${home})`);
   });
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
 }
 function installService() {
-  const unitDir = join7(homedir(), ".config", "systemd", "user");
-  mkdirSync4(unitDir, { recursive: true });
+  const unitDir = join8(homedir(), ".config", "systemd", "user");
+  mkdirSync5(unitDir, { recursive: true });
   const cli = resolve(process.argv[1]);
   const vault = opt.vault ?? process.env.CI_OBSIDIAN_VAULT ?? die("pass --vault <dir> so the service knows your Obsidian vault");
   const args = [`--vault ${resolve(vault)}`, opt.port && `--port ${opt.port}`, opt.host && `--host ${opt.host}`, opt["public-url"] && `--public-url ${opt["public-url"]}`].filter(Boolean).join(" ");
@@ -10365,16 +10688,16 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 `;
-  writeFileSync4(join7(unitDir, "continuous-intelligence-tutor.service"), unit);
-  console.log(`Wrote ${join7(unitDir, "continuous-intelligence-tutor.service")}
+  writeFileSync4(join8(unitDir, "continuous-intelligence-tutor.service"), unit);
+  console.log(`Wrote ${join8(unitDir, "continuous-intelligence-tutor.service")}
 Enable it:   systemctl --user daemon-reload && systemctl --user enable --now continuous-intelligence-tutor
 Keep it running after logout:   loginctl enable-linger $USER`);
 }
 async function cmdCourse() {
   const root = repoRoot();
   const pr = prNumber();
-  const file = join7(root, STATE_DIR, "attempts", `pr-${pr}.json`);
-  if (!existsSync5(file)) die(`no attempt for PR #${pr}; run assess first`);
+  const file = join8(root, STATE_DIR, "attempts", `pr-${pr}.json`);
+  if (!existsSync6(file)) die(`no attempt for PR #${pr}; run assess first`);
   const attempt = JSON.parse(readFileSync4(file, "utf8"));
   if (!attempt.misses.length) return console.log("Your last attempt has no gaps to study.");
   const md2 = await getProvider(opt.provider ?? (attempt.provider === "claude-cli" ? "claude" : attempt.provider)).generateCourse(attempt.concepts, attempt.misses);
@@ -10387,8 +10710,8 @@ function cmdStatus() {
   const root = repoRoot();
   const pr = prNumber();
   const policy = loadPolicy(root);
-  const file = join7(root, recordPath(pr));
-  const record = existsSync5(file) ? JSON.parse(readFileSync4(file, "utf8")) : null;
+  const file = join8(root, recordPath(pr));
+  const record = existsSync6(file) ? JSON.parse(readFileSync4(file, "utf8")) : null;
   const labelLevel = opt.level && isLevel(opt.level) ? opt.level : void 0;
   const input = { pr, labelLevel, policy, record, secret: secret(), binding: (c) => checkBinding(root, c) };
   let ok = true;
@@ -10402,8 +10725,8 @@ function cmdStatus() {
 }
 function cmdSecret() {
   if (positionals[1] !== "init") die("usage: continuous-intelligence secret init");
-  if (existsSync5(SECRET_FILE)) return console.log(`Secret already exists at ${SECRET_FILE}`);
-  mkdirSync4(CONFIG_DIR, { recursive: true, mode: 448 });
+  if (existsSync6(SECRET_FILE)) return console.log(`Secret already exists at ${SECRET_FILE}`);
+  mkdirSync5(CONFIG_DIR, { recursive: true, mode: 448 });
   writeFileSync4(SECRET_FILE, randomBytes(32).toString("hex") + "\n", { mode: 384 });
   console.log(`Created ${SECRET_FILE}
 Add it to the repository: gh secret set CI_SECRET < ${SECRET_FILE}`);

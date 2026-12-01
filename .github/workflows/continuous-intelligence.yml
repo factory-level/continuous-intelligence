@@ -1,0 +1,33 @@
+name: continuous-intelligence
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  assessment:
+    name: Human assessment
+    runs-on: ubuntu-latest   # or: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./   # in other repos: <owner>/continuous-intelligence@v0
+        with:
+          check: assessment
+          secret: ${{ secrets.CI_SECRET }}
+
+  evidence:
+    name: Knowledge evidence
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
+          check: evidence
+          secret: ${{ secrets.CI_SECRET }}

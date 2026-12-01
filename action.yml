@@ -1,0 +1,17 @@
+name: "Continuous Intelligence Continuous Development"
+description: "Required PR check: blocks merging until the developer passes a knowledge assessment of the change."
+author: "continuous-intelligence"
+branding: { icon: "book-open", color: "purple" }
+inputs:
+  check:
+    description: "Which check to run: 'assessment' (Human assessment) or 'evidence' (Knowledge evidence)."
+    required: true
+  secret:
+    description: "HMAC secret that signs assessment records (store as the CI_SECRET repository secret)."
+    required: false
+outputs:
+  passed: { description: "'true' when the check passed." }
+  summary: { description: "One-line result." }
+runs:
+  using: "node24"
+  main: "dist/index.js"

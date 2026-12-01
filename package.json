@@ -1,0 +1,29 @@
+{
+  "name": "continuous-intelligence",
+  "version": "0.1.0",
+  "description": "Continuous Intelligence Continuous Development: a required PR check that verifies the developer understands the code they merge.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "continuous-intelligence": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:act": "bash test/act/run.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "yaml": "^2.9.1"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "oauth2:mcq1": 0,
+  "oauth2:mcq2": 0,
+  "oauth2:explain1": "It logs the user in.",
+  "oauth2:debug1": "Not sure.",
+  "jwt:mcq1": 3,
+  "jwt:mcq2": 2,
+  "jwt:explain1": "It reads the token.",
+  "jwt:debug1": "Restart the server."
+}

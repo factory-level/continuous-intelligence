@@ -1,0 +1,10 @@
+{
+  "oauth2:mcq1": 1,
+  "oauth2:mcq2": 1,
+  "oauth2:explain1": "The app redirects the user to the authorize endpoint with a random state value. The callback receives a one-time code, checks state against the session to stop CSRF, and the backend exchanges the code at the token endpoint with the client secret so it never reaches the browser.",
+  "oauth2:debug1": "Authorization codes are single-use. A double click or refresh replays the same code, so the second exchange gets invalid_grant. Consume the code once and redirect away from the callback so a refresh is idempotent.",
+  "jwt:mcq1": 1,
+  "jwt:mcq2": 0,
+  "jwt:explain1": "We verify the id_token signature against the issuer's JWKS key, pin RS256, and check iss, aud and exp. Decoding is just base64 so anyone can read claims; only signature verification proves who issued it.",
+  "jwt:debug1": "The JWKS public keys are cached and go stale after rotation. Select the key by kid and refetch the keys when an unknown kid appears instead of only loading them at startup."
+}

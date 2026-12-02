@@ -1,0 +1,245 @@
+{
+  "runs": 3,
+  "baseline": [
+    {
+      "pr": "demo-app#7 (OAuth code flow)",
+      "runs": [
+        [
+          "oauth2-authorization-code-flow",
+          "oauth-state-csrf",
+          "openid-connect-id-token",
+          "jwt-signature-verification",
+          "jwks-key-rotation",
+          "session-fixation"
+        ],
+        [
+          "oauth2-authorization-code-flow",
+          "oauth2-state-csrf",
+          "openid-connect-id-token",
+          "jwt-signature-verification",
+          "jwks-key-rotation",
+          "token-endpoint-error-handling"
+        ],
+        [
+          "oauth2-authorization-code-flow",
+          "oauth2-state-csrf",
+          "openid-connect-id-token",
+          "jwt-signature-verification",
+          "jwks-key-rotation",
+          "pkce"
+        ]
+      ],
+      "stability": 0.57
+    },
+    {
+      "pr": "billing-service#3 (accounts, bcrypt, SQL)",
+      "runs": [
+        [
+          "bcrypt-password-hashing",
+          "timing-attack-user-enumeration",
+          "parameterized-queries-sql-injection",
+          "sql-identifier-allowlisting",
+          "input-bounds-validation"
+        ],
+        [
+          "bcrypt-password-hashing",
+          "timing-attack-user-enumeration",
+          "parameterized-queries-sql-injection",
+          "sql-identifier-allowlisting",
+          "email-normalization-uniqueness",
+          "query-limit-bounding"
+        ],
+        [
+          "bcrypt-password-hashing",
+          "timing-side-channel-user-enumeration",
+          "sql-parameterized-queries",
+          "identifier-allowlisting",
+          "input-bounding-pagination",
+          "email-normalization-uniqueness"
+        ]
+      ],
+      "stability": 0.29
+    },
+    {
+      "pr": "admin-portal#12 (SSO: OAuth+PKCE, SQL, session cookies)",
+      "runs": [
+        [
+          "oauth2-authorization-code-flow",
+          "pkce",
+          "oidc-id-token-validation",
+          "sql-parameterized-queries",
+          "session-fixation-prevention",
+          "secure-session-cookies"
+        ],
+        [
+          "oauth2-authorization-code-flow",
+          "pkce",
+          "oauth-state-csrf",
+          "oidc-id-token-validation",
+          "sql-parameterization",
+          "session-fixation-and-cookie-security"
+        ],
+        [
+          "oauth2-authorization-code-flow",
+          "pkce",
+          "oidc-id-token-validation",
+          "sql-parameterization",
+          "session-fixation-prevention",
+          "secure-cookie-attributes"
+        ]
+      ],
+      "stability": 0.44
+    }
+  ],
+  "registry": [
+    {
+      "pr": "demo-app#7 (OAuth code flow)",
+      "runs": [
+        [
+          "oauth2",
+          "jwt",
+          "csrf-protection",
+          "openid-connect"
+        ],
+        [
+          "oauth2",
+          "jwt",
+          "csrf-protection",
+          "openid-connect"
+        ],
+        [
+          "oauth2",
+          "jwt",
+          "csrf-protection",
+          "openid-connect",
+          "jwks-key-rotation"
+        ]
+      ],
+      "stability": 0.87,
+      "reusedFromRegistry": [
+        "oauth2",
+        "jwt"
+      ],
+      "newProposed": [
+        [
+          "csrf-protection",
+          "openid-connect"
+        ],
+        [
+          "csrf-protection",
+          "openid-connect"
+        ],
+        [
+          "csrf-protection",
+          "openid-connect",
+          "jwks-key-rotation"
+        ]
+      ]
+    },
+    {
+      "pr": "billing-service#3 (accounts, bcrypt, SQL)",
+      "runs": [
+        [
+          "password-hashing",
+          "sql-parameterization",
+          "timing-side-channels",
+          "allowlist-validation",
+          "async-concurrency"
+        ],
+        [
+          "password-hashing",
+          "sql-parameterization",
+          "sql-identifier-allowlisting",
+          "user-enumeration-prevention"
+        ],
+        [
+          "password-hashing",
+          "sql-parameterization",
+          "sql-identifier-allowlisting",
+          "user-enumeration-timing-defense"
+        ]
+      ],
+      "stability": 0.39,
+      "reusedFromRegistry": [
+        "password-hashing",
+        "sql-parameterization",
+        "async-concurrency"
+      ],
+      "newProposed": [
+        [
+          "timing-side-channels",
+          "allowlist-validation"
+        ],
+        [
+          "sql-identifier-allowlisting",
+          "user-enumeration-prevention"
+        ],
+        [
+          "sql-identifier-allowlisting",
+          "user-enumeration-timing-defense"
+        ]
+      ]
+    },
+    {
+      "pr": "admin-portal#12 (SSO: OAuth+PKCE, SQL, session cookies)",
+      "runs": [
+        [
+          "oauth2",
+          "pkce",
+          "csrf-protection",
+          "openid-connect",
+          "sql-parameterization",
+          "session-fixation"
+        ],
+        [
+          "oauth2",
+          "pkce",
+          "csrf-protection",
+          "openid-connect",
+          "sql-parameterization",
+          "session-fixation"
+        ],
+        [
+          "oauth2",
+          "pkce",
+          "csrf-protection",
+          "openid-connect",
+          "sql-parameterization",
+          "session-fixation"
+        ]
+      ],
+      "stability": 1,
+      "reusedFromRegistry": [
+        "oauth2",
+        "pkce",
+        "csrf-protection",
+        "openid-connect",
+        "sql-parameterization"
+      ],
+      "newProposed": [
+        [
+          "session-fixation"
+        ],
+        [
+          "session-fixation"
+        ],
+        [
+          "session-fixation"
+        ]
+      ]
+    }
+  ],
+  "registryFinal": [
+    "oauth2",
+    "jwt",
+    "pkce",
+    "sql-parameterization",
+    "async-concurrency",
+    "password-hashing",
+    "csrf-protection",
+    "openid-connect",
+    "timing-side-channels",
+    "allowlist-validation",
+    "session-fixation"
+  ]
+}

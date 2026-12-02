@@ -1,0 +1,246 @@
+{
+  "summary": {
+    "runs": 10,
+    "completed": 10,
+    "refusals": 0,
+    "countMatch": 10,
+    "typesMatch": 10,
+    "choiceKeysValid": 10,
+    "medianSecs": 33.4,
+    "workspace": "ws_656a776b88e0489280a716b2ddf0799a"
+  },
+  "rows": [
+    {
+      "paper": "passwords",
+      "ok": true,
+      "secs": 35.9,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253422798_830bd9a5",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "oauth",
+      "ok": true,
+      "secs": 39.5,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253422787_1772f31f",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "sso",
+      "ok": true,
+      "secs": 36,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253458584_002b41f9",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "oauth",
+      "ok": true,
+      "secs": 33.1,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253462148_b15cba21",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "passwords",
+      "ok": true,
+      "secs": 31.5,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253494625_81e0abfe",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "sso",
+      "ok": true,
+      "secs": 33.4,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253495222_ab4b3708",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "passwords",
+      "ok": true,
+      "secs": 32,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253528594_425bb061",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "oauth",
+      "ok": true,
+      "secs": 38.1,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253526115_c78d4bc3",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "sso",
+      "ok": true,
+      "secs": 32.8,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253560562_4664e273",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    },
+    {
+      "paper": "oauth",
+      "ok": true,
+      "secs": 32.8,
+      "calls": 4,
+      "error": "",
+      "sessionId": "unified_1796253564213_58e54cf7",
+      "countMatch": true,
+      "typesMatch": true,
+      "choiceKeysValid": true,
+      "allHaveAnswers": true,
+      "types": [
+        "choice",
+        "choice",
+        "written",
+        "coding"
+      ]
+    }
+  ],
+  "sample": [
+    {
+      "question_id": "q_1",
+      "question": "`createAccount` hashes passwords with bcrypt at cost 12. Why use a deliberately slow hash like this instead of a single pass of SHA-256?",
+      "question_type": "choice",
+      "options": {
+        "A": "It produces a shorter output, which saves storage space",
+        "B": "It makes offline brute force of a leaked table expensive",
+        "C": "It encrypts passwords so they can be recovered later",
+        "D": "It is required by Postgres for storing password columns"
+      },
+      "correct_answer": "B",
+      "explanation": "**B is correct.** If the accounts table leaks, an attacker can guess passwords offline, where login rate limits do not apply. SHA-256 is designed to be fast, so specialized hardware such as GPUs can test enormous numbers of guesses very quickly. bcrypt is deliberately slow, and its cost is a base-2 work factor: cost 12 means $2^{12} = 4096$ iterations of its expensive key setup. Every guess therefore costs the attacker far more, while a single legitimate login only incurs a small delay. bcrypt also salts each hash, so the same work cannot be reused across accounts. A slow hash does not rescue very weak passwords, but it makes cracking much more expensive.\n\n- **A:** Output length is not the reason. A bcrypt hash string is 60 characters, and the raw SHA-256 digest is only 32 bytes.\n- **C:** bcrypt is a one-way password hash, not reversible encryption. Login is verified by hashing the submitted password with the stored salt and cost, then comparing the results.\n- **D:** Postgres has no such requirement. It stores whatever string or bytes the application provides.",
+      "difficulty": "medium",
+      "concentration": "createAccount hashes passwords with bcrypt cost 12. Why use a deliberately slow hash instead of SHA-256? A) Shorter output B) Makes offline brute force of a leaked table expensive C) Encrypts so it can be reversed D) Required by Postgres"
+    },
+    {
+      "question_id": "q_2",
+      "question": "In a login function, `verifyLogin` still runs a bcrypt comparison against a dummy hash when the submitted email does not match any account, then returns a failure. What does this primarily prevent?",
+      "question_type": "choice",
+      "options": {
+        "A": "SQL injection through the submitted email field",
+        "B": "Account enumeration through response timing",
+        "C": "Hash collisions between two users' passwords",
+        "D": "Session fixation after a user has logged in"
+      },
+      "correct_answer": "B",
+      "explanation": "bcrypt is deliberately slow. If `verifyLogin` returned immediately for an unknown email but ran bcrypt for a known one, failed logins for existing accounts would take noticeably longer. An attacker could measure this difference to learn which emails are registered, even if the error message were identical. Comparing against a dummy hash (ideally with the same cost factor as real hashes) makes both paths do similar work, which greatly reduces this timing signal.\n\nThe other options are addressed by different measures: SQL injection by parameterized queries, and session fixation by issuing a new session ID at login. A dummy comparison has no effect on hash collisions.",
+      "difficulty": "medium",
+      "concentration": "verifyLogin compares against a dummy hash when the email does not exist. What does this prevent? A) SQL injection B) Account enumeration through response timing C) Hash collisions D) Session fixation"
+    },
+    {
+      "question_id": "q_3",
+      "question": "`listAccounts` interpolates the sort column directly into its SQL string, but passes the limit as a bound parameter. Explain why identifiers such as column names cannot be bound parameters, and how an allowlist keeps the interpolation safe.",
+      "question_type": "written",
+      "options": null,
+      "correct_answer": "Placeholders bind values, not identifiers or SQL syntax. The database parses the statement with its structure fixed, including which tables and columns it refers to and how rows are ordered, and parameters only supply data within that structure. This is why a bound limit is safe: it is treated as a value and never parsed as SQL. A column name determines what the query does, so it must be part of the SQL text. Binding it, as in `ORDER BY $1`, would not select that column. In PostgreSQL, the parameter is treated as a constant value, which is the same for every row, so the requested sort does not happen.\n\nThe column name therefore has to be interpolated, and an allowlist makes this safe. The code compares the requested sort key against a fixed set of column names written by the developer. Only an exact match is accepted; anything else is rejected or replaced with a safe default. The text placed into the SQL can then only be one of those known strings, so a user can choose among permitted options but cannot add arbitrary SQL. The check must be an exact match (not a prefix, substring or loose pattern check), must run on every path before interpolation, and must also cover any other interpolated part, such as the sort direction (`ASC` or `DESC`). If the allowlist is a plain JavaScript object used as a lookup map, check for own properties only, so that inherited keys such as `constructor` are not accepted.",
+      "explanation": "A strong answer makes three points. First, bound parameters carry values only, while identifiers are part of the query's structure and must appear in the SQL text. This is why the limit can be bound but the sort column cannot. Second, an allowlist restricts the interpolated text to a fixed set of developer-written names, so untrusted input only selects an option and cannot introduce new SQL. Third, the protection depends on exact matching, with anything unrecognized rejected or replaced by a safe default before the query is built. Escaping or quoting identifiers can prevent breaking out of the identifier, but on its own it would still let a user sort by any column, including sensitive ones.",
+      "difficulty": "medium",
+      "concentration": "listAccounts interpolates the sort column into SQL but binds the limit. Explain why identifiers cannot be bound parameters and how the allowlist keeps this safe."
+    },
+    {
+      "question_id": "q_4",
+      "question": "A teammate changes `listAccounts` so that the caller's `sort` value goes straight into the SQL:\n\n```js\n// Table: accounts(id, email, password_hash, created_at)\n// db is a node-postgres (pg) Pool; sort and limit come from the request query string\nasync function listAccounts(sort, limit) {\n  const { rows } = await db.query(\n    `SELECT id, email, created_at FROM accounts ORDER BY ${sort} LIMIT $1`,\n    [limit]\n  );\n  return rows;\n}\n```\n\n1. Give a concrete `sort` input that lets an attacker learn something about a user's `password_hash`, even though that column is never returned. Explain what the attacker observes and how repeating the request recovers more of the hash.\n2. Write the corrected function. It should still support sorting by `id`, `email` and `created_at`.",
+      "question_type": "coding",
+      "options": null,
+      "correct_answer": "**1. Exploit (boolean-based blind SQL injection)**\n\nPass this as `sort` (URL-encoded in the request):\n\n```sql\n(CASE WHEN (SELECT ascii(substr(password_hash, 8, 1)) FROM accounts WHERE email = 'admin@example.com') > 77\n      THEN email\n      ELSE id::text\n END)\n```\n\nIf the condition is true, the rows come back ordered by `email`. If it is false, they come back ordered by `id` (as text). The attacker only needs the two orderings to differ visibly. Each request answers one yes/no question, so binary searching on the threshold (`> 77`, then higher or lower) finds one character. Changing the position in `substr` then recovers the rest of the hash.\n\n**2. Corrected code**\n\n```js\nconst SORT_COLUMNS = new Map([\n  ['id', 'id'],\n  ['email', 'email'],\n  ['created_at', 'created_at'],\n]);\n\nasync function listAccounts(sort, limit) {\n  const column = SORT_COLUMNS.get(sort);\n  if (!column) {\n    throw new Error('Invalid sort column');\n  }\n  const { rows } = await db.query(\n    `SELECT id, email, created_at FROM accounts ORDER BY ${column} LIMIT $1`,\n    [limit]\n  );\n  return rows;\n}\n```\n\nOnly strings written by the developer reach the SQL text, and `limit` stays a bound parameter. Falling back to a default column instead of throwing is also safe.",
+      "explanation": "`ORDER BY` accepts arbitrary expressions, including `CASE` and subqueries, so unchecked input there is executable SQL. Data can leak through the **order** of the rows even when the secret column is not in the `SELECT` list.\n\nBinding `limit` does not protect the interpolated part. A stacked payload such as `id; DROP TABLE accounts; --` is not a working exploit for this code: because the query has a bound value, `pg` uses PostgreSQL's extended query protocol, which rejects multiple statements in one query. The `CASE` payload stays within a single statement, so it works.\n\nBinding the column as `ORDER BY $1` is not a fix either: the parameter is treated as a constant value, not a column name, so the requested sort does not happen. Map the input to a fixed set of column names instead. Escaping quotes or blocklisting keywords is not a reliable substitute. As a further safeguard, cap `limit` and give the database role only the permissions it needs.",
+      "difficulty": "hard",
+      "concentration": "A teammate changes listAccounts to `ORDER BY ${sort}` directly. Show an input that exploits it and write the corrected code."
+    }
+  ]
+}

@@ -1,161 +1,324 @@
 # Continuous Intelligence Continuous Development
 
-**Short name:** `continuous-intelligence`
+**`continuous-intelligence`**: a required pull-request check that you can only pass by showing you understand the code you're merging.
 
-A human CI/CD pipeline. Unit tests verify the code is correct. Security scans verify it is safe. **continuous-intelligence verifies that the developer understands it.** You can vibe-code a whole feature, but you can't merge it until you show you understand the concepts it relies on.
+Unit tests check that code is correct. Security scans check that it's safe. continuous-intelligence checks that **the person merging it understands it**. You can vibe-code a whole feature, but before it merges you take a short exam on the ideas it depends on. The exam is written from your own diff. Your learning is tracked in a self-hosted [DeepTutor](https://github.com/HKUDS/DeepTutor), and the language model is your own Claude subscription.
 
 ```
-✓ Unit tests                  Passed
-✓ Type checking               Passed
-✓ Security scan               Passed
-✓ continuous-intelligence / Tutor                Open your tutor: http://127.0.0.1:7420/s/3f9c…
-✗ continuous-intelligence / Human assessment     Awaiting assessment
-✗ continuous-intelligence / Knowledge evidence   Awaiting assessment
+✓ Unit tests                Passed
+✓ Type checking             Passed
+✗ continuous-intelligence   Take a short exam to merge   Details →
   Merging is blocked
 ```
 
-## The GitHub App (new): take the exam, the check passes, the PR can merge
+<p align="center">
+  <img src="docs/screenshots/exam-1-overview.png" width="32%" alt="Overview: the topics this pull request uses">
+  <img src="docs/screenshots/real-1-question.png" width="32%" alt="A timed exam question">
+  <img src="docs/screenshots/real-9-results-pass.png" width="32%" alt="Results: passed, ready to merge">
+</p>
+
+## Contents
+
+- [How it works](#how-it-works)
+- [What you need](#what-you-need)
+- [Install and self-host](#install-and-self-host)
+  - [1. Build the CLI](#1-build-the-cli)
+  - [2. Run DeepTutor](#2-run-deeptutor-the-tutoring-workload)
+  - [3. Forward GitHub webhooks](#3-forward-github-webhooks)
+  - [4. Register the GitHub App](#4-register-the-github-app)
+  - [5. Run the App](#5-run-the-app)
+  - [6. Turn it on in a repository](#6-turn-it-on-in-a-repository)
+  - [7. Keep it running](#7-keep-it-running-systemd)
+- [Configuration](#configuration)
+- [Operating DeepTutor](#operating-deeptutor)
+- [Trust model and limits](#trust-model-and-limits)
+- [Development](#development)
+- [Alternative: GitHub Action mode](#alternative-github-action-mode)
+
+## How it works
 
 ```
-PR opened/pushed ─webhook─► continuous-intelligence app ─► one required check: "continuous-intelligence"
-                                 │  concepts: claude -p, mapped onto a concept registry (stable IDs across repos)
-                                 │  already known? ask DeepTutor (one learner workspace = your record across every repo)
-   check Details link ─► Course (DeepTutor lesson from your diff)  ·  Exam (DeepTutor mimic exam)
-   pass ─► recorded in DeepTutor (spaced-repetition review starts) ─► check success ─► PR mergeable
+PR opened / pushed ──webhook──► continuous-intelligence App ──► one required check: "continuous-intelligence"
+                                   │ 1. read the diff (only the paths your policy examines)
+                                   │ 2. claude -p → the ideas it uses, mapped onto stable concept IDs
+                                   │ 3. ask DeepTutor what you've already proven
+                                   ▼
+   check's Details link ──► Lesson (DeepTutor, written from your diff)  ·  Timed exam (DeepTutor mimic exam)
+   fail ──► lesson on what you missed + a retake with fresh questions
+   pass ──► recorded in DeepTutor (spaced review starts) ──► check turns green ──► PR can merge
 ```
 
-- **Only what you don't know yet is examined.** Concepts you've already proven count everywhere. If a PR only uses concepts you know, the check goes green right away, and the exam becomes optional practice.
-- **Knowledge stays current on DeepTutor's schedule. This is rule (b), "proven, then refresh":**
-  - A concept proven at the required level or higher stays known.
-  - When it's due for review, you get a refresher, not a block.
-  - Rating it "again" in DeepTutor Practice makes it owed again.
-- **The exam is a DeepTutor mimic exam.** `claude -p` writes a reference exam sized to the level, and DeepTutor's mimic mode generates the real one in a hidden `ci: exam-forge` workspace. The exam-generation session is deleted afterwards. If DeepTutor fails, `claude -p` questions are used instead.
-- **You can take the exam without opening the course.** Failing an attempt gives you a DeepTutor lesson on what you missed, plus fresh questions.
-- **Rules that apply to every PR:**
-  - Policy is read from the **base** branch, so a PR can't exempt itself.
-  - A label that raises the level reopens concepts proven only at a lower level.
-  - A push supersedes the previous commit's check.
-- **Personal mode** (`--owner <login>`): only your own PRs are gated. Bots and other people's PRs get a neutral check. The gate is a commitment device, not a security boundary: the exam is open book, and you run every part of it.
+- **Only new ideas are examined.** Once you've proven a concept in any repository, it counts everywhere. If a PR only uses ideas you already know, the check goes green straight away, and the exam becomes optional practice.
+- **Knowledge stays current.** DeepTutor schedules reviews. When a concept is due, you get an optional refresher, not a block. If you rate it "again" in DeepTutor's practice mode, it has to be proven again.
+- **A real exam.** Questions come one at a time. Multiple-choice questions are graded instantly. Written answers are graded by DeepTutor's AI judge against a rubric. The time limit is enforced on the server (10, 20 or 30 minutes by level), and whatever you've written is submitted automatically when time runs out.
+- **Only the files you choose.** Glob filters in the base branch's policy decide which changes are examined. For example, examine `src/**` and your Markdown notes, and skip lockfiles. A PR that touches nothing in scope gets a neutral check and merges freely.
+- **Personal mode.** With `--owner <login>`, only your own PRs are gated. Bots and other people's PRs get a neutral check.
+
+## What you need
+
+| | Why |
+|---|---|
+| A Linux machine that stays on (a home server, a VM, your workstation) | Runs the App and DeepTutor. Nothing is hosted for you. macOS should work but is untested. |
+| **Node.js 22+** and npm | The CLI and the App |
+| **Docker** with Compose v2 | Runs DeepTutor and Redis |
+| **[Claude Code](https://docs.claude.com/en/docs/claude-code)**, logged in (`claude` on your `PATH`, credentials in `~/.claude`) | Every language-model call goes through your Claude subscription. No API keys. |
+| A GitHub organization you own | The App is registered and installed there |
+| A way for GitHub to reach one URL on your machine | Webhooks. [smee.io](https://smee.io) is the easiest; Tailscale Funnel or a reverse proxy also work. |
+
+Resources: DeepTutor and Redis need roughly 1–2 GB of RAM and a few GB of disk for the image. The heavy work runs inside Claude, not on your machine.
+
+## Install and self-host
+
+### 1. Build the CLI
 
 ```bash
-npm run build
-# live: DeepTutor + your Claude subscription
-continuous-intelligence app --app-id <id> --private-key app.pem --webhook-secret <s> --owner <your-login> \
-  --deeptutor-workspaces deploy/deeptutor/data/user/workspace [--github-api https://api.github.com] [--public-url <url>]
+git clone https://github.com/factory-level/continuous-intelligence.git
+cd continuous-intelligence
+npm install
+npm run build     # bundles dist/cli.js and builds the exam web app into dist/web
+npm link          # optional: puts `continuous-intelligence` on your PATH
 ```
 
-Locally, `continuous-intelligence fake-github` stands in for github.com. It covers App JWT auth, PRs and diffs, check runs, signed webhooks, and a ruleset whose required check is pinned to the App. The design and the spikes behind it are in `docs/designs/github-app-gate.md` and `docs/spikes.md`.
-
-To register the real App later:
-1. Create a GitHub App with these permissions: Checks read/write, Pull requests read, and Contents read.
-2. Subscribe it to the `pull_request` and `check_run` events.
-3. Expose `/webhook`, for example through smee.io or Tailscale Funnel. Expose only `/webhook`, never DeepTutor.
-4. Add a ruleset that requires the `continuous-intelligence` check from this App.
-
-## How the Action version works: many repos, one DeepTutor, your Claude subscription
-
-```
-repo A ─┐  PR event → self-hosted runner → action (check: tutor)
-repo B ─┼──────────── HMAC-signed session ────────────► tutor  (continuous-intelligence tutor --backend deeptutor)
-repo … ─┘                                                  │  quiz questions + concepts: `claude -p` (your subscription)
-                                                           ▼
-                              ONE DeepTutor instance (unmodified upstream image, deploy/deeptutor)
-                              · one workspace per repository, one chat session per PR head
-                              · LLM = built-in `claude_code` provider → your Claude subscription
-                              · writes the lesson (and remedial lessons) from your diff; ask it follow-ups
-                              · AI judge grades your written answers
-                              · question notebook records every attempt: it tracks what you've learned
-                                                           │
-   you: tutor link → Learn (DeepTutor lesson) → Assess → fail? remedial lesson + fresh questions → pass
-   pass → signed record committed to the PR branch → checks re-run → green
-```
-
-1. Open a PR with a label: `learning:light`, `learning:medium`, `learning:comprehensive` or `learning:exempt`.
-2. The **Tutor** job (on your self-hosted runner) registers the PR head with the tutor. The two checks fail and link to it.
-3. Open the link and study the DeepTutor lesson, which is grounded in your diff. Its "Keep learning in DeepTutor" link opens the same lesson in DeepTutor, where you can ask follow-up questions.
-4. Take the quiz. If you fail, DeepTutor teaches what you missed in the same chat, and you retake with fresh questions.
-5. When you pass, the tutor signs the record and pushes it to the PR branch, and the re-run turns both checks green.
-
-> Why aren't the quiz questions from DeepTutor's own `deep_question` pipeline? With the `claude_code` provider, Claude's safety
-> classifier intermittently rejected that pipeline (false positives, even for "photosynthesis"), while DeepTutor's chat and judge
-> worked reliably. So the questions come from `claude -p` with a JSON schema, and every attempt is written back into DeepTutor's
-> question notebook. To revisit, check whether `deep_question` runs cleanly on your account.
-
-| Label | Requirement | DeepTutor quiz | Pass mark | Min. written answers |
-|---|---|---|---|---|
-| `learning:light` | Basic conceptual understanding | 1 choice + 1 explain per concept | 70% | 40 chars |
-| `learning:medium` | Explain implementation and architectural decisions | 2 choice + 1 explain per concept | 80% | 120 chars |
-| `learning:comprehensive` | Deep understanding, debugging and practical exercises | 2 choice + 1 explain + 1 debugging per concept | 85% | 250 chars |
-| `learning:exempt` | No assessment, only if `allowExempt: true` in the policy | — | — | — |
-
-**Obsidian is deprecated.** DeepTutor's workspaces, sessions and question notebook are now the record of what you've learned. The record's evidence links to the DeepTutor session. The older `--backend local` tutor and the `assess` CLI still write Obsidian notes; they remain for offline use and the act tests.
-
-## Setup (one machine: your self-hosted runner, the bridge and DeepTutor)
+Check that Claude Code works non-interactively, because the App shells out to it:
 
 ```bash
-npm install && npm run build && npm link
-continuous-intelligence secret init                       # ~/.config/continuous-intelligence/secret
+claude -p "say ok"
+```
 
-# 1. One shared DeepTutor (upstream image), LLM = your Claude Code login (~/.claude is mounted)
-cd deploy/deeptutor && docker compose up -d
+### 2. Run DeepTutor (the tutoring workload)
+
+DeepTutor writes the lessons, runs the exams (in mimic mode), grades written answers, and keeps your learning record. This repository runs the **unmodified upstream image** with the configuration in [`deploy/deeptutor/`](deploy/deeptutor):
+
+- **`redis`** stores DeepTutor's queues and cache. Its data is in `deploy/deeptutor/data/redis`.
+- **`deeptutor`** runs `ghcr.io/hkuds/deeptutor`. It has two ports, bound to `127.0.0.1` only:
+  - API on `127.0.0.1:8001`
+  - web UI on `127.0.0.1:3782`
+
+  It mounts your `~/.claude` so DeepTutor's built-in `claude_code` provider (claude-agent-sdk) uses your subscription.
+- **Data** lives in `deploy/deeptutor/data/`, which is gitignored. That covers settings, sessions, the question notebook and per-repo workspaces under `data/user/workspace`.
+
+```bash
+cd deploy/deeptutor
+docker compose up -d
+
+# Point DeepTutor's LLM at your Claude Code login (provider: claude_code, model: sonnet).
 docker cp setup.json ci-deeptutor-deeptutor-1:/tmp/setup.json
 docker exec -u deeptutor -e HOME=/home/deeptutor ci-deeptutor-deeptutor-1 \
-  python -m deeptutor_cli config apply /tmp/setup.json --home /app     # provider: claude_code
+  python -m deeptutor_cli config apply /tmp/setup.json --home /app
+
+# Health check: prints {"status":"ready"}
+curl -s http://127.0.0.1:8001/health/ready
 cd -
-
-# 2. The tutor, shared by every repo
-continuous-intelligence tutor --backend deeptutor --deeptutor-workspaces deploy/deeptutor/data/user/workspace
 ```
 
-In **each repo** that installs the action:
-- Add the workflow (`.github/workflows/continuous-intelligence.yml` here; use `uses: <owner>/continuous-intelligence@v0`).
-- Set the secret: `gh secret set CI_SECRET < ~/.config/continuous-intelligence/secret`.
-- Set the repo variable `CI_TUTOR_URL` (default `http://127.0.0.1:7420`).
-- Register a self-hosted runner on this machine (`runs-on: self-hosted`).
-- Make `Human assessment` and `Knowledge evidence` required checks (Settings → Rules → Rulesets).
+Open <http://127.0.0.1:3782> to see DeepTutor's own UI. That's where lessons can be continued, and where practice and reviews happen.
 
-Optional `.continuous-intelligence/policy.yml`:
+> **macOS (untested).** Claude Code keeps its login in the Keychain there, so mounting `~/.claude` doesn't carry it into the container. Instead:
+> 1. Create a long-lived token with `claude setup-token`.
+> 2. Add `CLAUDE_CODE_OAUTH_TOKEN=<token>` to the `deeptutor` service's `environment` in `compose.yml`.
 
-```yaml
-allowExempt: false        # permit learning:exempt
-defaultLevel: medium      # used when a PR has no learning label
-minExplanationChars:      # override the per-level written-answer minimum
-  comprehensive: 400
-paths: ["src/**", "**/*.md"]   # GitHub App: examine only changes to these files (default: every file)
-ignorePaths: ["src/generated/**"]  # GitHub App: never examine these
-```
+### 3. Forward GitHub webhooks
 
-Path filters (GitHub App) are read from the base branch, so a PR can't widen its own filter. A file counts when it matches some `paths` glob (or `paths` is unset) and no `ignorePaths` glob; `**` also matches dotfiles. Files under `.continuous-intelligence/` never count, so changing the policy itself needs no exam (it still shows in the PR for review). A PR with no counted files gets a neutral check and can merge. Otherwise the exam is written from the counted files' changes only.
-
-## What the checks verify
-
-**Human assessment**
-- The HMAC signature is valid. A hand-edited record fails.
-- The record is for this PR.
-- The level is at least the label's level, and the score meets that level's pass mark.
-- The record is **bound to the assessed PR head commit**. Later commits may only touch `.continuous-intelligence/`, so code changed after the quiz means reassessing. It also means a record copied from another repo fails: its commit is not in that repo's history.
-
-**Knowledge evidence**
-- Every assessed concept has evidence: the DeepTutor session link and a hash of your written answers.
-- The written answers meet the level's minimum length.
-
-## Testing
+GitHub must be able to reach `/webhook` on the App, and **nothing else**. With smee:
 
 ```bash
-npm test                     # vitest unit tests (incl. the local tutor loop against a bare git remote)
-npm run test:act             # act: 16 offline scenarios, incl. the local tutor loop on a host-mode (self-hosted) runner
-npm run test:e2e             # LIVE: two repos, one DeepTutor, your Claude subscription (needs deploy/deeptutor running)
-npm run test:e2e:app         # LIVE: the GitHub App against fake GitHub, three repos, one DeepTutor (known learning, lapse, mimic exams)
+# create a channel at https://smee.io/new, then:
+npx smee-client@5 --url https://smee.io/<your-channel> --target http://127.0.0.1:7430/webhook
 ```
 
-`two-repos.sh` builds `example/demo-app` (OAuth/OIDC) and `example/billing-service` (SQL plus password hashing). Each has its own git history, bare remote and copy of the action, and act runs them as self-hosted runner jobs. Both talk to one bridge and one DeepTutor. Simulated learners answer through the tutor's API, exactly as its browser UI does: demo-app fails once and then passes, billing-service passes first time. The script asserts:
-- one DeepTutor workspace per repo, each holding only its own session, with every attempt recorded in DeepTutor's notebook;
-- each signed record is pushed to its own PR branch;
-- the re-runs pass;
-- demo-app's record can't unlock billing-service.
+The App's other pages, and DeepTutor, stay on `127.0.0.1`. That means the check's Details link only opens on this machine. To open it from other devices, put the App behind something that adds authentication, such as Tailscale, and pass that address as `--public-url`.
+
+### 4. Register the GitHub App
+
+One command uses GitHub's App-manifest flow. It sets these permissions: Checks read/write, Pull requests read, Contents read, Metadata read. It subscribes to the `pull_request` and `check_run` events.
+
+```bash
+continuous-intelligence app register --org <your-org> --webhook-url https://smee.io/<your-channel>
+```
+
+1. Open the printed URL in a browser that is signed in to GitHub as an owner of the org.
+2. Click **Create GitHub App**.
+3. The App's id, private key and webhook secret are saved (mode 0600) in `~/.config/continuous-intelligence/app/`.
+4. Install the App on the repositories you want to gate, using the install link it prints.
+
+### 5. Run the App
+
+```bash
+export CI_WEBHOOK_SECRET="$(cat ~/.config/continuous-intelligence/app/webhook-secret)"
+continuous-intelligence app \
+  --app-id "$(node -p 'require(process.env.HOME + "/.config/continuous-intelligence/app/app.json").id')" \
+  --private-key ~/.config/continuous-intelligence/app/private-key.pem \
+  --owner <your-github-login> \
+  --deeptutor-workspaces "$PWD/deploy/deeptutor/data/user/workspace"
+```
+
+It listens on `127.0.0.1:7430`. Its state (checks, exams, cached concept extractions) goes in `~/.local/share/continuous-intelligence/app/`.
+
+| Flag | Default | |
+|---|---|---|
+| `--owner <login>` | none (everyone) | Personal mode: only this user's PRs are examined |
+| `--port` / `--host` | `7430` / `127.0.0.1` | Where the App listens |
+| `--public-url <url>` | `http://<host>:<port>` | Base of the check's Details links |
+| `--deeptutor-workspaces <dir>` | (required) | The host folder mounted at `/workspace` in the DeepTutor container |
+| `--deeptutor-api` / `--deeptutor-ui` | `http://127.0.0.1:8001` / `:3782` | Where DeepTutor is |
+| `--github-api` | `https://api.github.com` | GitHub Enterprise Server: `https://<host>/api/v3` |
+| `--offline` | off | No DeepTutor or Claude: built-in concepts and questions (for demos and tests) |
+
+Each flag has an environment-variable equivalent: `CI_APP_ID`, `CI_APP_PRIVATE_KEY`, `CI_WEBHOOK_SECRET`, `CI_APP_OWNER`, `CI_APP_PORT`, `CI_APP_HOST`, `CI_APP_URL`, `CI_APP_HOME`, `CI_DEEPTUTOR_WORKSPACES`, `CI_DEEPTUTOR_API`, `CI_DEEPTUTOR_UI`, `CI_DEEPTUTOR_TOKEN`, `CI_GITHUB_API`.
+
+### 6. Turn it on in a repository
+
+1. **Install the App** on the repository (step 4).
+2. **Require the check.** Go to *Settings → Rules → Rulesets → New branch ruleset*, target your default branch, enable *Require status checks to pass*, and add **`continuous-intelligence`** with the App as its source. Pinning the check to the App means no workflow can fake it.
+3. **Optional:** add a level label to a PR (`learning:light`, `learning:medium`, `learning:comprehensive`), and add a policy file (see [Configuration](#configuration)).
+
+Open a pull request. Within about a minute the check reads **"Take a short exam to merge"**, and its **Details** link opens the exam.
+
+### 7. Keep it running (systemd)
+
+DeepTutor's containers restart on their own (`restart: unless-stopped`). For the App and the webhook forwarder, use user services:
+
+```ini
+# ~/.config/systemd/user/continuous-intelligence-app.service
+[Unit]
+Description=continuous-intelligence GitHub App
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/continuous-intelligence
+EnvironmentFile=%h/.config/continuous-intelligence/app/env
+ExecStart=/usr/bin/env node dist/cli.js app --private-key %h/.config/continuous-intelligence/app/private-key.pem \
+  --deeptutor-workspaces %h/continuous-intelligence/deploy/deeptutor/data/user/workspace
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```ini
+# ~/.config/systemd/user/continuous-intelligence-smee.service
+[Unit]
+Description=Forward GitHub webhooks to continuous-intelligence
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env npx smee-client@5 --url https://smee.io/<your-channel> --target http://127.0.0.1:7430/webhook
+Restart=always
+
+[Install]
+WantedBy=default.target
+```
+
+The `env` file holds `CI_APP_ID=…`, `CI_WEBHOOK_SECRET=…` and `CI_APP_OWNER=…` (mode 0600). Make sure `claude` is on the service's `PATH`: add `Environment=PATH=…` if it lives in `~/.local/bin`. Then:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now continuous-intelligence-app continuous-intelligence-smee
+loginctl enable-linger "$USER"     # keep user services running when you're logged out
+```
+
+## Configuration
+
+### Levels
+
+Set the level with a PR label. Without a label, the policy's `defaultLevel` applies, or `medium` if there's none.
+
+| Label | What it asks | Questions per concept | Pass mark | Time limit | Min. written answer |
+|---|---|---|---|---|---|
+| `learning:light` | Basic conceptual understanding | 1 choice + 1 written | 70% | 10 min | 40 chars |
+| `learning:medium` | Explain the implementation and design decisions | 2 choice + 1 written | 80% | 20 min | 120 chars |
+| `learning:comprehensive` | Deep understanding, debugging, practical exercises | 2 choice + 1 written + 1 debugging | 85% | 30 min | 250 chars |
+| `learning:exempt` | No exam. Only honored if the policy has `allowExempt: true` | | | | |
+
+Raising a PR's level reopens concepts that were proven only at a lower level.
+
+### Policy file
+
+`.continuous-intelligence/policy.yml` is read from the **base** branch, so a PR can't loosen its own rules.
+
+```yaml
+allowExempt: false                 # honor the learning:exempt label
+defaultLevel: medium               # level when a PR has no learning label
+minExplanationChars:               # override the minimum written-answer length per level
+  comprehensive: 400
+paths: ["src/**", "**/*.md"]       # examine only changes to these files (default: every file)
+ignorePaths: ["src/generated/**"]  # never examine these
+```
+
+Path filters:
+- A changed file counts when it matches some `paths` glob (or `paths` is unset) and no `ignorePaths` glob. `**` also matches dotfiles.
+- If no file counts, the check is neutral and the PR can merge. Otherwise the exam is written from the counted files' changes only.
+- Files under `.continuous-intelligence/` never count, so changing the policy doesn't need an exam. The change still shows in the PR for review.
+
+## Operating DeepTutor
+
+- **Security.** DeepTutor runs with its own auth off. Anyone who can reach ports 8001 or 3782 is its admin, so **keep them bound to `127.0.0.1`**. Never expose them through your webhook tunnel. Only the App's `/webhook` should be public.
+- **Who uses it.** One instance serves every repository. Each repository gets its own DeepTutor workspace and chat sessions. Your learning record lives in one learner workspace, so what you prove in one repo counts in all of them.
+- **Back up** `deploy/deeptutor/data/` (your learning record) and `~/.local/share/continuous-intelligence/app/` (checks and exam history). Both are plain files; stop the containers for a consistent copy.
+- **Update** with `docker compose pull && docker compose up -d` in `deploy/deeptutor/`. To keep a known-good version, pin `ghcr.io/hkuds/deeptutor:<tag>` in `compose.yml`. Re-run the `config apply` step if a new version resets settings.
+- **Logs:** `docker compose logs -f deeptutor`. The App logs to stdout, one line per check transition, for example `owner/repo#12 @abc1234 → owed`.
+- **If DeepTutor is down,** checks show "Something went wrong. Click Re-evaluate to try again". Exams and grading fall back to `claude -p` where they can.
+- **Long chats.** Lessons, and lessons on what you missed, run in a fresh DeepTutor session whenever a chat outgrows DeepTutor's history budget.
+- **Why the questions aren't from DeepTutor's `deep_question` pipeline.** With the `claude_code` provider, Claude's safety classifier intermittently rejected that pipeline, even for harmless topics. Exams instead use DeepTutor's **mimic** mode, seeded with a reference exam from `claude -p`, which ran without refusals. If mimic fails, `claude -p` questions are used directly.
 
 ## Trust model and limits
 
-- **Personal mode.** Everything runs on your machine, as you, on your Claude subscription. It is not meant to serve a team: everyone would be using your subscription. Leave DeepTutor bound to `127.0.0.1`, since with its auth off anyone who can reach it is admin.
-- **`CI_SECRET` holders can sign records.** That's fine for personal accountability. Team enforcement needs authenticated identities and a server-side signer, such as a GitHub App.
-- **Written answers are graded by DeepTutor's AI judge**, with a fallback to `claude -p` grading if the judge is unavailable.
+- **A commitment device, not a security boundary.** The exam is open book and runs on your machine, on your Claude subscription. It keeps you honest; it won't stop a determined cheater.
+- **Built for one person.** Every model call uses the operator's Claude subscription, so serving a team means everyone is using one person's account. Personal mode (`--owner`) is the intended setup.
+- **The check can't be forged by a workflow.** It comes from the App, and the ruleset pins the required check to the App's id.
+- **Answer keys never reach the browser.** The time limit is enforced on the server, and anything submitted after the deadline plus a 15-second grace period is rejected.
+
+## Development
+
+```bash
+npm install
+npm run typecheck
+npm test                 # unit tests, including the whole App against an in-process fake GitHub (offline)
+npm run build
+cd web && npm run dev    # exam UI with hot reload; proxies /api to an App on :7430
+```
+
+`continuous-intelligence fake-github` is a local stand-in for github.com. It covers App JWT auth, PRs and diffs, check runs, signed webhooks, and a ruleset with a required check. The App can be developed end to end without touching GitHub.
+
+Live end-to-end tests need DeepTutor running and use your Claude subscription:
+
+```bash
+npm run test:e2e:app     # the App against fake GitHub, three repos, one DeepTutor
+npm run test:e2e         # Action mode: two repos, one DeepTutor
+npm run test:act         # Action mode under act (offline scenarios)
+```
+
+Layout:
+- `src/app/` holds the GitHub App: webhook handling, gates, exams and grading.
+- `src/core/` holds the levels, policy and path filters.
+- `src/providers/` and `src/tutor/` hold the Claude and DeepTutor integrations.
+- `web/` is the exam UI (React, Tailwind and shadcn/ui; see [DESIGN.md](DESIGN.md)).
+- `deploy/deeptutor/` is the DeepTutor deployment.
+- `docs/` holds the design notes, the spikes and the screenshots.
+
+Contributions are welcome. Please open an issue before large changes. Changes to `main` go through pull requests and need the **test** workflow to pass.
+
+## Alternative: GitHub Action mode
+
+This mode came before the App and is still supported. It needs no App, but it does need a self-hosted runner. A browser tutor runs on your machine, and when you pass, it commits a signed record to the PR branch. Two checks verify that record: **Human assessment** and **Knowledge evidence**.
+
+```bash
+continuous-intelligence secret init      # signing secret in ~/.config/continuous-intelligence/secret
+continuous-intelligence tutor --backend deeptutor --deeptutor-workspaces deploy/deeptutor/data/user/workspace
+```
+
+In each repository:
+- **Workflow:** add one like [`.github/workflows/continuous-intelligence.yml`](.github/workflows/continuous-intelligence.yml), with `uses: factory-level/continuous-intelligence@main`.
+- **Secret:** run `gh secret set CI_SECRET < ~/.config/continuous-intelligence/secret`.
+- **Tutor URL:** set the repository variable `CI_TUTOR_URL` (default `http://127.0.0.1:7420`).
+- **Runner:** register a self-hosted runner on the same machine.
+- **Required checks:** require `Human assessment` and `Knowledge evidence`.
+
+What the record's checks verify:
+- The record's HMAC signature is valid.
+- It's for this PR.
+- Its level and score meet the label's level.
+- It's bound to the assessed head commit. Later commits may only touch `.continuous-intelligence/`.
+- Every assessed concept has evidence: a DeepTutor session link and a hash of your written answers.
+
+Anyone holding `CI_SECRET` can sign records, which is fine for personal accountability. Prefer the App when the check shouldn't depend on a shared secret.

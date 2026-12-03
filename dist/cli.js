@@ -7435,7 +7435,7 @@ var init_levels = __esm({
 
 // src/core/policy.ts
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 function parsePolicy(text) {
   const raw = (0, import_yaml.parse)(text) ?? {};
   const policy = { ...DEFAULT_POLICY, minExplanationChars: {} };
@@ -7450,13 +7450,48 @@ function parsePolicy(text) {
       if (isLevel(k) && k !== "exempt" && typeof v2 === "number") policy.minExplanationChars[k] = v2;
     }
   }
+  for (const key of ["paths", "ignorePaths"]) {
+    const v2 = raw[key];
+    if (v2 === void 0 || v2 === null) continue;
+    const list = typeof v2 === "string" ? [v2] : v2;
+    if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !x.trim())) throw new Error(`policy.${key} must be a glob or a list of globs`);
+    if (list.length) policy[key] = list.map((x) => x.trim().replace(/^\.?\//, ""));
+  }
   return policy;
+}
+function globMatch(file, glob) {
+  if (matchesGlob(file, glob)) return true;
+  if (!glob.includes("**")) return false;
+  const hidden = file.split("/").map((seg) => seg.startsWith(".") ? `\0${seg.slice(1)}` : seg).join("/");
+  return matchesGlob(hidden, glob);
+}
+function inScope(policy, file) {
+  if (file === STATE_DIR || file.startsWith(`${STATE_DIR}/`)) return false;
+  if (policy.paths?.length && !policy.paths.some((g) => globMatch(file, g))) return false;
+  return !policy.ignorePaths?.some((g) => globMatch(file, g));
+}
+function filterDiff(diff, policy) {
+  const blocks = diff.split(/^(?=diff --git )/m).filter((b2) => b2.startsWith("diff --git "));
+  const files = [], skipped = [], kept = [];
+  for (const b2 of blocks) {
+    const head = b2.slice(0, b2.indexOf("\n") === -1 ? void 0 : b2.indexOf("\n"));
+    const m = head.match(/^diff --git a\/(.+) b\/(.+)$/);
+    const plus = b2.match(/^\+\+\+ b\/(.+)$/m)?.[1], minus = b2.match(/^--- a\/(.+)$/m)?.[1];
+    const file = plus ?? minus ?? m?.[2] ?? head.slice(11);
+    const old = minus ?? m?.[1];
+    if (inScope(policy, file) || old && old !== file && inScope(policy, old)) {
+      files.push(file);
+      kept.push(b2);
+    } else skipped.push(file);
+  }
+  if (!blocks.length) return { diff, files: [...diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((x) => x[1]), skipped: [] };
+  return { diff: kept.join(""), files, skipped };
 }
 function loadPolicy(repoRoot2) {
   const path = join(repoRoot2, POLICY_FILE);
   return existsSync(path) ? parsePolicy(readFileSync(path, "utf8")) : { ...DEFAULT_POLICY, minExplanationChars: {} };
 }
-var import_yaml, STATE_DIR, POLICY_FILE, DEFAULT_POLICY;
+var import_yaml, STATE_DIR, POLICY_FILE, DEFAULT_POLICY, hasPathFilter;
 var init_policy = __esm({
   "src/core/policy.ts"() {
     "use strict";
@@ -7465,6 +7500,7 @@ var init_policy = __esm({
     STATE_DIR = ".continuous-intelligence";
     POLICY_FILE = join(STATE_DIR, "policy.yml");
     DEFAULT_POLICY = { allowExempt: false, minExplanationChars: {} };
+    hasPathFilter = (p) => Boolean(p.paths?.length || p.ignorePaths?.length);
   }
 });
 
@@ -10769,6 +10805,7 @@ function publicView2(g, o) {
       lessons: g.course.lessons.map((l3) => ({ title: l3.title, html: renderMarkdown(l3.markdown.replace(/^\s*#{1,2} [^\n]*\n+/, "")) }))
     },
     deeptutor: g.dt?.link,
+    scope: { paths: g.policy.paths ?? [], ignorePaths: g.policy.ignorePaths ?? [], files: g.files, skipped: g.skipped ?? [] },
     now: (/* @__PURE__ */ new Date()).toISOString(),
     timeLimitMin: Math.round(timeLimitMs(g, o.timeLimitMs) / 6e3) / 10,
     minChars: lv ? minExplanationChars(g.policy, lv) : 0,
@@ -10847,6 +10884,10 @@ function createApp(o) {
   async function idle() {
     while (pending.size) await Promise.allSettled([...pending]);
   }
+  function describePaths(p) {
+    const inc = p.paths?.length ? p.paths.map((x) => `\`${x}\``).join(", ") : "any file";
+    return p.ignorePaths?.length ? `${inc} except ${p.ignorePaths.map((x) => `\`${x}\``).join(", ")}` : inc;
+  }
   function checkUpdate(g) {
     const owed = g.concepts.filter((c) => g.owed.includes(c.id));
     const row = (c) => {
@@ -10862,10 +10903,13 @@ ${g.concepts.map(row).join("\n")}
 > \u26A0\uFE0F This link only opens on the computer running continuous-intelligence.
 ` : "";
     const level = `Level: ${g.level} (${g.levelReason}).`;
+    const scope = g.skipped?.length && hasPathFilter(g.policy) ? `
+
+Only changes in ${describePaths(g.policy)} are examined (${g.skipped.slice(0, 5).map((f) => `\`${f}\``).join(", ")}${g.skipped.length > 5 ? ` and ${g.skipped.length - 5} more` : ""} skipped).` : "";
     const details = `
 <details><summary>Details</summary>
 
-${level}${g.status === "owed" ? ` Pass mark ${pct(LEVEL_SPECS[assessedLevel(g)].passMark)}.` : ""}
+${level}${g.status === "owed" ? ` Pass mark ${pct(LEVEL_SPECS[assessedLevel(g)].passMark)}.` : ""}${scope}
 
 ${table}</details>
 `;
@@ -10953,10 +10997,18 @@ ${warn}`);
       const lv = resolveLevel(g.labels, g.policy);
       g.level = lv.level;
       g.levelReason = lv.reason;
-      if (lv.exempt) return finish(g, "not_applicable", "No exam needed: this pull request is marked learning:exempt.");
-      if (!g.diff) {
-        g.diff = await client.diff(g.repo, g.pr);
-        g.files = [...g.diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
+      if (lv.exempt) return finish(g, "not_applicable", "No exam needed: this pull request is marked learning:exempt.", "exempt");
+      const scoped = filterDiff(await client.diff(g.repo, g.pr), g.policy);
+      if (scoped.diff !== g.diff) {
+        g.diff = scoped.diff;
+        g.concepts = [];
+      }
+      g.files = scoped.files;
+      g.skipped = scoped.skipped;
+      if (!g.files.length) {
+        const names = scoped.skipped.slice(0, 5).join(", ") + (scoped.skipped.length > 5 ? ` and ${scoped.skipped.length - 5} more` : "");
+        const settingsOnly = scoped.skipped.length > 0 && scoped.skipped.every((f) => f.startsWith(`${STATE_DIR}/`));
+        return finish(g, "not_applicable", settingsOnly ? "No exam needed: this pull request only changes continuous-intelligence's settings." : `No exam needed: this pull request only changes files outside the examined paths (${names || "no files"}).`, "paths");
       }
       if (!g.concepts.length) g.concepts = await extractCached(g);
       if (!g.concepts.length) throw new Error("no concepts were extracted from the diff");
@@ -10994,9 +11046,10 @@ ${warn}`);
     }
     await finish(g, g.owed.length ? "owed" : "satisfied");
   }
-  function finish(g, status, reason) {
+  function finish(g, status, reason, by) {
     g.status = status;
     g.reason = reason;
+    g.notApplicableBy = status === "not_applicable" ? by : void 0;
     store.save(g);
     log(`${g.repo}#${g.pr} @${g.headSha.slice(0, 7)} \u2192 ${status}${g.owed.length ? ` (owed: ${g.owed.join(", ")})` : ""}`);
     return pushCheck(g);
@@ -11042,23 +11095,23 @@ ${warn}`);
         updatedAt: now
       };
       store.save(g);
-      if (pull.authorType === "Bot") return finish(g, "not_applicable", `No exam needed: ${pull.author} is a bot.`);
+      if (pull.authorType === "Bot") return finish(g, "not_applicable", `No exam needed: ${pull.author} is a bot.`, "bot");
       if (o.owner && pull.author.toLowerCase() !== o.owner.toLowerCase()) {
-        return finish(g, "not_applicable", `No exam needed: only @${o.owner}'s pull requests are examined, and this one is by @${pull.author}.`);
+        return finish(g, "not_applicable", `No exam needed: only @${o.owner}'s pull requests are examined, and this one is by @${pull.author}.`, "owner");
       }
       return analyze(g);
     }
     g.title = pull.title;
     g.labels = pull.labels;
     g.baseSha = pull.baseSha;
-    if (g.status === "not_applicable" && g.reason?.startsWith("Exempt")) return analyze(g);
+    if (g.status === "not_applicable" && (g.notApplicableBy === "exempt" || g.notApplicableBy === "paths" || /learning:exempt/.test(g.reason ?? ""))) return analyze(g);
     if (opts.reanalyze || g.status === "error" || g.status === "analyzing") return analyze(g);
     if (g.status === "not_applicable") return;
     const before = g.level;
     const lv = resolveLevel(g.labels, g.policy);
     g.level = lv.level;
     g.levelReason = lv.reason;
-    if (lv.exempt) return finish(g, "not_applicable", "No exam needed: this pull request is marked learning:exempt.");
+    if (lv.exempt) return finish(g, "not_applicable", "No exam needed: this pull request is marked learning:exempt.", "exempt");
     if (before !== g.level && g.exam.attempts.at(-1) && !g.exam.attempts.at(-1).graded) {
       g.exam.attempts.pop();
       g.exam.status = "none";

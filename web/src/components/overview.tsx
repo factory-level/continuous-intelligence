@@ -132,7 +132,13 @@ export function StateAlerts({ gate }: { gate: GateView }) {
           <AlertDescription>This page is for an older commit. Open the check on the pull request's latest commit.</AlertDescription></Alert>
       )}
       {gate.status === "not_applicable" && (
-        <Alert><Info /><AlertTitle>No exam needed</AlertTitle><AlertDescription>{gate.reason?.replace(/^No exam needed: /, "")}</AlertDescription></Alert>
+        <Alert><Info /><AlertTitle>No exam needed</AlertTitle><AlertDescription>
+          <p>{(gate.reason ?? "").replace(/^No exam needed: (.)/, (_, c: string) => c.toUpperCase())}</p>
+          {gate.scope.skipped.length > 0 && (gate.scope.paths.length > 0 || gate.scope.ignorePaths.length > 0) && (
+            <p>Examined paths: <code className="font-mono text-xs text-foreground">{gate.scope.paths.length ? gate.scope.paths.join(", ") : "any file"}</code>
+              {gate.scope.ignorePaths.length > 0 && <> except <code className="font-mono text-xs text-foreground">{gate.scope.ignorePaths.join(", ")}</code></>}. The check is neutral, so you can merge.</p>
+          )}
+        </AlertDescription></Alert>
       )}
       {gate.status === "error" && (
         <Alert variant="destructive"><AlertTriangle /><AlertTitle>Something went wrong</AlertTitle>
@@ -158,6 +164,11 @@ function Details({ gate }: { gate: GateView }) {
               <span>{c.required ? (c.owed ? "owed" : c.known ? `known at ${c.knownLevel} (${c.where})` : "passed here") : "beyond this level's topics"}</span></li>
           ))}
         </ul>
+        {(gate.scope.paths.length > 0 || gate.scope.ignorePaths.length > 0) && (
+          <p>Examined paths: <code className="font-mono text-xs text-foreground">{gate.scope.paths.length ? gate.scope.paths.join(", ") : "any file"}</code>
+            {gate.scope.ignorePaths.length > 0 && <> except <code className="font-mono text-xs text-foreground">{gate.scope.ignorePaths.join(", ")}</code></>}
+            {gate.scope.skipped.length > 0 && <>. Not part of this exam: {gate.scope.skipped.join(", ")}</>}.</p>
+        )}
         {gate.learnerLink && <p><a className="underline underline-offset-4 hover:text-foreground" href={gate.learnerLink} target="_blank" rel="noreferrer">Your learning record in DeepTutor</a></p>}
         {gate.localhost && <p>These pages are served from this computer and only open here.</p>}
       </CollapsibleContent>

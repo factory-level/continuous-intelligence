@@ -34,7 +34,7 @@ export function PrHeading({ gate }: { gate: GateView }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
         <span>@{gate.author}</span>
         <span className="font-mono text-xs">{gate.headSha.slice(0, 7)}</span>
-        {gate.level !== "exempt" && <Badge variant="outline">{gate.level[0].toUpperCase() + gate.level.slice(1)} exam</Badge>}
+        {gate.level !== "exempt" && gate.status !== "not_applicable" && <Badge variant="outline">{gate.level[0].toUpperCase() + gate.level.slice(1)} exam</Badge>}
         <a href={prUrl(gate)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">
           Open on GitHub <ExternalLink className="size-3" />
         </a>

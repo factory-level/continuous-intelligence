@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { levelFromLabels } from "../../src/core/levels.js";
-import { parsePolicy, DEFAULT_POLICY } from "../../src/core/policy.js";
+import { parsePolicy, DEFAULT_POLICY, filterDiff, inScope } from "../../src/core/policy.js";
 import { canonicalJson, sha256, signRecord, verifySignature, type AssessmentRecord } from "../../src/core/record.js";
 import { checkAssessment, checkEvidence, type CheckInput } from "../../src/core/verify.js";
 
@@ -67,4 +67,34 @@ describe("evidence check", () => {
     expect(checkEvidence(input({ record: r })).ok).toBe(false);
   });
   it("fails missing evidence", () => expect(checkEvidence(input({ record: signRecord({ ...base, evidence: [] }, SECRET) })).ok).toBe(false));
+});
+
+describe("path filters", () => {
+  const block = (a: string, b = a, body = "@@ -1 +1 @@\n-x\n+y\n") => `diff --git a/${a} b/${b}\n--- a/${a}\n+++ b/${b}\n${body}`;
+  it("parses a glob or a list and rejects anything else", () => {
+    expect(parsePolicy("paths: src/**").paths).toEqual(["src/**"]);
+    expect(parsePolicy("paths: [src/**, ./notes/**]\nignorePaths: ['**/*.lock']")).toMatchObject({ paths: ["src/**", "notes/**"], ignorePaths: ["**/*.lock"] });
+    expect(parsePolicy("allowExempt: true").paths).toBeUndefined();
+    expect(() => parsePolicy("paths: 3")).toThrow();
+    expect(() => parsePolicy("ignorePaths: [src, 4]")).toThrow();
+  });
+  it("includes, ignores, and matches dotfiles with **", () => {
+    const p = { paths: ["src/**", "**/*.md"], ignorePaths: ["src/gen/**"] };
+    expect(inScope(p, "src/a/b.py")).toBe(true);
+    expect(inScope(p, "notes/day1.md")).toBe(true);
+    expect(inScope(p, "src/gen/x.py")).toBe(false);
+    expect(inScope(p, ".gitignore")).toBe(false);
+    expect(inScope({ paths: ["**/*.md"] }, ".github/notes.md")).toBe(true);
+    expect(inScope({}, "anything")).toBe(true);
+    expect(inScope({}, ".continuous-intelligence/policy.yml")).toBe(false);
+  });
+  it("keeps only in-scope blocks, counting deletions and either side of a rename", () => {
+    const del = "diff --git a/src/old.py b/src/old.py\ndeleted file mode 100644\n--- a/src/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n";
+    const ren = "diff --git a/src/m.py b/lib/m.py\nsimilarity index 100%\nrename from src/m.py\nrename to lib/m.py\n";
+    const r = filterDiff(block("src/a.py") + block(".gitignore") + del + ren, { paths: ["src/**"] });
+    expect(r.files).toEqual(["src/a.py", "src/old.py", "lib/m.py"]);
+    expect(r.skipped).toEqual([".gitignore"]);
+    expect(r.diff).not.toContain(".gitignore");
+    expect(filterDiff(block("a"), {}).files).toEqual(["a"]);
+  });
 });

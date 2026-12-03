@@ -121,7 +121,11 @@ allowExempt: false        # permit learning:exempt
 defaultLevel: medium      # used when a PR has no learning label
 minExplanationChars:      # override the per-level written-answer minimum
   comprehensive: 400
+paths: ["src/**", "**/*.md"]   # GitHub App: examine only changes to these files (default: every file)
+ignorePaths: ["src/generated/**"]  # GitHub App: never examine these
 ```
+
+Path filters (GitHub App) are read from the base branch, so a PR can't widen its own filter. A file counts when it matches some `paths` glob (or `paths` is unset) and no `ignorePaths` glob; `**` also matches dotfiles. Files under `.continuous-intelligence/` never count, so changing the policy itself needs no exam (it still shows in the PR for review). A PR with no counted files gets a neutral check and can merge. Otherwise the exam is written from the counted files' changes only.
 
 ## What the checks verify
 

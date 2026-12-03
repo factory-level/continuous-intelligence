@@ -192,6 +192,41 @@ describe("GitHub App (offline, against fake GitHub)", () => {
     expect((await mergeState("example/relaxed", 1)).mergeable).toBe(true);
   });
 
+  it("re-examines a pull request once learning:exempt is removed", async () => {
+    await ctl("repos", { fullName: "example/relabel", requireCheck: "continuous-intelligence", files: { ".continuous-intelligence/policy.yml": "allowExempt: true\n" } });
+    await ctl("repos/example/relabel/pulls", { title: "Exempt for now", author: OWNER, diff: OAUTH, labels: ["learning:exempt"] });
+    await app.idle();
+    expect(gateFor("example/relabel", 1).status).toBe("not_applicable");
+    await ctl("repos/example/relabel/pulls/1/labels", { remove: ["learning:exempt"] });
+    await app.idle();
+    const g = gateFor("example/relabel", 1);
+    expect(g.status).not.toBe("not_applicable");
+    expect(g.concepts.length).toBeGreaterThan(0);
+  });
+
+  it("examines only the paths the base branch policy names", async () => {
+    const README = "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-old\n+new\n";
+    const policy = { ".continuous-intelligence/policy.yml": "paths: [\"src/**\", \"notes/**/*.md\"]\n" };
+    await ctl("repos", { fullName: "example/scoped", requireCheck: "continuous-intelligence", files: policy });
+    await ctl("repos/example/scoped/pulls", { title: "Readme only", author: OWNER, diff: README });
+    await ctl("repos/example/scoped/pulls", { title: "Code and readme", author: OWNER, diff: OAUTH + README });
+    await app.idle();
+
+    const skipped = gateFor("example/scoped", 1);
+    expect(skipped.status).toBe("not_applicable");
+    expect(skipped.reason).toMatch(/outside the examined paths \(README\.md\)/);
+    const ms = await mergeState("example/scoped", 1);
+    expect(ms.required[0].conclusion).toBe("neutral");
+    expect(ms.mergeable).toBe(true);
+
+    const mixed = gateFor("example/scoped", 2);
+    expect(mixed.status).not.toBe("not_applicable"); // owed or satisfied, depending on what earlier tests proved
+    expect(mixed.files).toEqual(["src/auth/oauth.ts"]);
+    expect(mixed.skipped).toEqual(["README.md"]);
+    expect(mixed.diff).not.toContain("README.md");
+    expect((await view(mixed)).scope).toMatchObject({ paths: ["src/**", "notes/**/*.md"], skipped: ["README.md"] });
+  });
+
   it("gives other authors and bots a neutral check in personal mode", async () => {
     await ctl("repos", { fullName: "example/shared", requireCheck: "continuous-intelligence" });
     await ctl("repos/example/shared/pulls", { title: "Someone else", author: "teammate", diff: OAUTH });

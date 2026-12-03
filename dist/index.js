@@ -26985,7 +26985,7 @@ function info(message) {
 // src/core/policy.ts
 var import_yaml = __toESM(require_dist(), 1);
 import { existsSync as existsSync2, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 
 // src/core/levels.ts
 var LEVELS = ["exempt", "light", "medium", "comprehensive"];
@@ -27053,6 +27053,13 @@ function parsePolicy(text) {
     for (const [k, v] of Object.entries(min)) {
       if (isLevel(k) && k !== "exempt" && typeof v === "number") policy.minExplanationChars[k] = v;
     }
+  }
+  for (const key of ["paths", "ignorePaths"]) {
+    const v = raw[key];
+    if (v === void 0 || v === null) continue;
+    const list = typeof v === "string" ? [v] : v;
+    if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !x.trim())) throw new Error(`policy.${key} must be a glob or a list of globs`);
+    if (list.length) policy[key] = list.map((x) => x.trim().replace(/^\.?\//, ""));
   }
   return policy;
 }

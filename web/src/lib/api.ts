@@ -24,6 +24,7 @@ export interface GateView {
   status: GateStatus; reason?: string; error?: string;
   level: string; levelReason: string; levelDescription: string; passMark: number; localhost: boolean;
   learnerLink?: string; deeptutor?: string; now: string; timeLimitMin: number; minChars: number;
+  scope: { paths: string[]; ignorePaths: string[]; files: string[]; skipped: string[] };
   concepts: Topic[];
   course: { status: WorkStatus; error?: string; lessons: { title: string; html: string }[] };
   exam: { status: WorkStatus; activity?: string; error?: string; practice: boolean; open: OpenAttempt | null; history: Attempt[] };

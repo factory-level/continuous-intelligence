@@ -60,9 +60,13 @@ export interface Gate {
   policy: Policy;
   diff: string;
   files: string[];
+  /** Changed files left out of the exam by the base policy's paths/ignorePaths. */
+  skipped?: string[];
   checkRunId?: number;
   status: GateStatus;
   reason?: string;
+  /** Why the gate is not_applicable; exempt and paths can change on re-sync, bot and owner can't. */
+  notApplicableBy?: "exempt" | "paths" | "bot" | "owner";
   error?: string;
   concepts: ExtractedConcept[];
   known: ConceptStatus[];

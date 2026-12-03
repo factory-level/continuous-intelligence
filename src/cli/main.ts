@@ -38,6 +38,7 @@ Commands:
   app       --app-id <id> --private-key <pem file> --webhook-secret <s> [--github-api https://api.github.com]
             [--owner <login>] [--port 7430] [--public-url <url>] [--deeptutor-workspaces <dir>] [--offline]
             the GitHub App: one required check per PR, linking to its Course and Exam (DeepTutor)
+  app register --org <org> --webhook-url <smee url> [--name <app name>]   create the real App (GitHub manifest flow)
   fake-github --app-id <id> --public-key <pem file> --webhook-url <url> --webhook-secret <s> [--port 7431]
             local stand-in for github.com (PRs, check runs, webhooks, a required-check ruleset)
 
@@ -50,7 +51,7 @@ const { values: opt, positionals } = parseArgs({
     pr: { type: "string" }, level: { type: "string" }, base: { type: "string" }, vault: { type: "string" },
     provider: { type: "string" }, answers: { type: "string" }, learner: { type: "string" }, json: { type: "boolean" },
     "app-id": { type: "string" }, "private-key": { type: "string" }, "webhook-secret": { type: "string" }, "github-api": { type: "string" },
-    owner: { type: "string" }, offline: { type: "boolean" }, "public-key": { type: "string" }, "webhook-url": { type: "string" }, home: { type: "string" },
+    owner: { type: "string" }, offline: { type: "boolean" }, "public-key": { type: "string" }, "webhook-url": { type: "string" }, home: { type: "string" }, org: { type: "string" }, name: { type: "string" },
     port: { type: "string" }, backend: { type: "string" }, "deeptutor-api": { type: "string" }, "deeptutor-ui": { type: "string" }, "deeptutor-workspaces": { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
@@ -283,6 +284,7 @@ function cmdSecret() {
 }
 
 async function cmdApp() {
+  if (positionals[1] === "register") return appRegister();
   const { composeApp } = await import("../app/compose.js");
   const port = Number(opt.port ?? process.env.CI_APP_PORT ?? 7430);
   const host = opt.host ?? process.env.CI_APP_HOST ?? "127.0.0.1";
@@ -306,6 +308,16 @@ async function cmdApp() {
   server.listen(port, host, () => console.log(`continuous-intelligence app (${live ? "DeepTutor + claude" : "offline"}) on http://${host}:${port}  webhook: /webhook  data: ${home}`));
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGINT", stop); process.on("SIGTERM", stop);
+}
+
+async function appRegister() {
+  const { registerApp } = await import("../app/register.js");
+  const org = opt.org ?? die("pass --org <github org>");
+  const out = resolve(opt.home ?? join(CONFIG_DIR, "app"));
+  const r = await registerApp({ org, webhookUrl: opt["webhook-url"] ?? die("pass --webhook-url <e.g. a smee.io channel>"),
+    name: opt.name ?? `continuous-intelligence-${org}`, homepage: opt["public-url"] ?? "https://github.com/factory-level/continuous-intelligence",
+    port: Number(opt.port ?? 7432), outDir: out }, (url) => console.log(`Open ${url} in a browser signed in to GitHub (an owner of ${org}) and click "Create GitHub App".`));
+  console.log(`Registered ${r.name} (id ${r.id}, slug ${r.slug}). Credentials saved in ${r.dir}.\nInstall it: https://github.com/apps/${r.slug}/installations/new`);
 }
 
 async function cmdFakeGithub() {

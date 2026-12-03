@@ -11378,13 +11378,99 @@ var init_compose = __esm({
   }
 });
 
+// src/app/register.ts
+var register_exports = {};
+__export(register_exports, {
+  registerApp: () => registerApp
+});
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { chmodSync as chmodSync3, mkdirSync as mkdirSync9, writeFileSync as writeFileSync8 } from "node:fs";
+import { createServer as createServer3 } from "node:http";
+import { join as join11 } from "node:path";
+function registerApp(o, onReady) {
+  const state = randomBytes3(16).toString("hex");
+  const base = `http://127.0.0.1:${o.port}`;
+  const manifest = {
+    name: o.name,
+    url: o.homepage,
+    description: "Continuous Intelligence Continuous Development: a required check that passes when the PR's author has proven they understand the concepts it depends on.",
+    hook_attributes: { url: o.webhookUrl, active: true },
+    redirect_url: `${base}/callback`,
+    public: false,
+    default_permissions: { checks: "write", pull_requests: "read", contents: "read", metadata: "read" },
+    default_events: ["pull_request", "check_run"]
+  };
+  return new Promise((resolve2, reject) => {
+    const server = createServer3(async (req, res) => {
+      const url = new URL(req.url ?? "/", base);
+      if (url.pathname === "/") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        return res.end(`<!doctype html><meta charset="utf-8"><title>Register continuous-intelligence</title>
+<body style="font:16px system-ui;max-width:640px;margin:40px auto">
+<h1>Register the GitHub App</h1><p>Sending the App manifest to GitHub for <b>${esc2(o.org)}</b>\u2026</p>
+<form id="f" method="post" action="https://github.com/organizations/${encodeURIComponent(o.org)}/settings/apps/new?state=${state}">
+<input type="hidden" name="manifest" value="${esc2(JSON.stringify(manifest))}"><button>Continue to GitHub</button></form>
+<script>document.getElementById("f").submit()</script></body>`);
+      }
+      if (url.pathname === "/callback") {
+        try {
+          if (url.searchParams.get("state") !== state) throw new Error("state mismatch: this callback was not started here");
+          const code = url.searchParams.get("code") ?? "";
+          const r = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
+            method: "POST",
+            headers: { accept: "application/vnd.github+json", "user-agent": "continuous-intelligence" }
+          });
+          if (!r.ok) throw new Error(`GitHub manifest conversion \u2192 ${r.status}: ${(await r.text()).slice(0, 300)}`);
+          const app = await r.json();
+          mkdirSync9(o.outDir, { recursive: true, mode: 448 });
+          chmodSync3(o.outDir, 448);
+          writeFileSync8(join11(o.outDir, "private-key.pem"), app.pem, { mode: 384 });
+          writeFileSync8(join11(o.outDir, "webhook-secret"), app.webhook_secret, { mode: 384 });
+          writeFileSync8(join11(o.outDir, "app.json"), JSON.stringify({
+            id: app.id,
+            slug: app.slug,
+            name: app.name,
+            html_url: app.html_url,
+            client_id: app.client_id,
+            org: o.org,
+            webhook_url: o.webhookUrl,
+            created_at: (/* @__PURE__ */ new Date()).toISOString()
+          }, null, 2), { mode: 384 });
+          const install = `https://github.com/apps/${app.slug}/installations/new`;
+          res.writeHead(302, { location: install });
+          res.end();
+          server.close();
+          resolve2({ id: app.id, slug: app.slug, name: app.name, htmlUrl: app.html_url, dir: o.outDir });
+        } catch (e) {
+          res.writeHead(500, { "content-type": "text/plain" });
+          res.end(e.message);
+          server.close();
+          reject(e);
+        }
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    server.on("error", reject);
+    server.listen(o.port, "127.0.0.1", () => onReady(`${base}/`));
+  });
+}
+var esc2;
+var init_register = __esm({
+  "src/app/register.ts"() {
+    "use strict";
+    esc2 = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+});
+
 // src/dev/fake-github.ts
 var fake_github_exports = {};
 __export(fake_github_exports, {
   createFakeGitHub: () => createFakeGitHub
 });
-import { createHash as createHash4, createHmac as createHmac4, createVerify, randomBytes as randomBytes3, randomUUID } from "node:crypto";
-import { createServer as createServer3 } from "node:http";
+import { createHash as createHash4, createHmac as createHmac4, createVerify, randomBytes as randomBytes4, randomUUID } from "node:crypto";
+import { createServer as createServer4 } from "node:http";
 function createFakeGitHub(o) {
   const log = o.log ?? ((m) => console.log(`[fake-github] ${m}`));
   const repos = /* @__PURE__ */ new Map();
@@ -11472,7 +11558,7 @@ function createFakeGitHub(o) {
       if (!verifyJwt(req.headers.authorization)) return send3(res, 401, { message: "Bad credentials" });
       const id = Number(m[1]);
       if (![...repos.values()].some((r) => r.installationId === id)) return send3(res, 404, { message: "Not Found" });
-      const token = `ghs_${randomBytes3(18).toString("hex")}`;
+      const token = `ghs_${randomBytes4(18).toString("hex")}`;
       tokens.set(token, { installationId: id, exp: Date.now() + 36e5 });
       return send3(res, 201, { token, expires_at: new Date(Date.now() + 36e5).toISOString() });
     }
@@ -11617,7 +11703,7 @@ function createFakeGitHub(o) {
     if (method === "GET" && path === "/_fake/deliveries") return send3(res, 200, deliveries);
     return send3(res, 404, { message: "Not Found" });
   }
-  const server = createServer3((req, res) => {
+  const server = createServer4((req, res) => {
     handle(req, res).catch((e) => {
       log(`error: ${e.stack}`);
       if (!res.headersSent) send3(res, 500, { message: String(e) });
@@ -11631,15 +11717,15 @@ var sha;
 var init_fake_github = __esm({
   "src/dev/fake-github.ts"() {
     "use strict";
-    sha = (s) => createHash4("sha1").update(s + randomBytes3(4).toString("hex")).digest("hex");
+    sha = (s) => createHash4("sha1").update(s + randomBytes4(4).toString("hex")).digest("hex");
   }
 });
 
 // src/cli/main.ts
-import { existsSync as existsSync8, mkdirSync as mkdirSync9, readFileSync as readFileSync7, writeFileSync as writeFileSync8 } from "node:fs";
+import { existsSync as existsSync8, mkdirSync as mkdirSync10, readFileSync as readFileSync7, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname as dirname5, join as join11, resolve } from "node:path";
-import { randomBytes as randomBytes4 } from "node:crypto";
+import { dirname as dirname5, join as join12, resolve } from "node:path";
+import { randomBytes as randomBytes5 } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
@@ -12133,8 +12219,8 @@ function createTutor(opts) {
 // src/cli/main.ts
 init_deeptutor();
 init_deeptutor2();
-var CONFIG_DIR = join11(homedir(), ".config", "continuous-intelligence");
-var SECRET_FILE = join11(CONFIG_DIR, "secret");
+var CONFIG_DIR = join12(homedir(), ".config", "continuous-intelligence");
+var SECRET_FILE = join12(CONFIG_DIR, "secret");
 var HELP = `continuous-intelligence \u2014 Continuous Intelligence Continuous Development
 
 Commands:
@@ -12152,6 +12238,7 @@ Commands:
   app       --app-id <id> --private-key <pem file> --webhook-secret <s> [--github-api https://api.github.com]
             [--owner <login>] [--port 7430] [--public-url <url>] [--deeptutor-workspaces <dir>] [--offline]
             the GitHub App: one required check per PR, linking to its Course and Exam (DeepTutor)
+  app register --org <org> --webhook-url <smee url> [--name <app name>]   create the real App (GitHub manifest flow)
   fake-github --app-id <id> --public-key <pem file> --webhook-url <url> --webhook-secret <s> [--port 7431]
             local stand-in for github.com (PRs, check runs, webhooks, a required-check ruleset)
 
@@ -12177,6 +12264,8 @@ var { values: opt, positionals } = parseArgs({
     "public-key": { type: "string" },
     "webhook-url": { type: "string" },
     home: { type: "string" },
+    org: { type: "string" },
+    name: { type: "string" },
     port: { type: "string" },
     backend: { type: "string" },
     "deeptutor-api": { type: "string" },
@@ -12292,13 +12381,13 @@ ${dirty.join("\n")}`);
   }
   const outcome = evaluate(level, policy, plan.toAssess, graded);
   const record = finalize({ vault, pr, level, learner, codeCommit, provider: provider.name, secret: secret(), ...plan, graded, outcome });
-  const recFile = join11(root, recordPath(pr));
-  mkdirSync9(dirname5(recFile), { recursive: true });
-  writeFileSync8(recFile, JSON.stringify(record, null, 2) + "\n");
-  const stateIgnore = join11(root, STATE_DIR, ".gitignore");
-  if (!existsSync8(stateIgnore)) writeFileSync8(stateIgnore, "attempts/\n");
-  mkdirSync9(join11(root, STATE_DIR, "attempts"), { recursive: true });
-  writeFileSync8(join11(root, STATE_DIR, "attempts", `pr-${pr}.json`), JSON.stringify({
+  const recFile = join12(root, recordPath(pr));
+  mkdirSync10(dirname5(recFile), { recursive: true });
+  writeFileSync9(recFile, JSON.stringify(record, null, 2) + "\n");
+  const stateIgnore = join12(root, STATE_DIR, ".gitignore");
+  if (!existsSync8(stateIgnore)) writeFileSync9(stateIgnore, "attempts/\n");
+  mkdirSync10(join12(root, STATE_DIR, "attempts"), { recursive: true });
+  writeFileSync9(join12(root, STATE_DIR, "attempts", `pr-${pr}.json`), JSON.stringify({
     provider: provider.name,
     level,
     concepts: plan.toAssess,
@@ -12320,7 +12409,7 @@ async function cmdTutor() {
   if (positionals[1] === "install-service") return installService();
   const port = Number(opt.port ?? process.env.CI_TUTOR_PORT ?? 7420);
   const host = opt.host ?? process.env.CI_TUTOR_HOST ?? "127.0.0.1";
-  const home = resolve(process.env.CI_TUTOR_HOME ?? join11(homedir(), ".local", "share", "continuous-intelligence"));
+  const home = resolve(process.env.CI_TUTOR_HOME ?? join12(homedir(), ".local", "share", "continuous-intelligence"));
   const publicUrl = opt["public-url"] ?? process.env.CI_TUTOR_URL ?? `http://${host === "0.0.0.0" ? hostname() : host}:${port}`;
   const backend = opt.backend ?? process.env.CI_TUTOR_BACKEND ?? "local";
   let server;
@@ -12358,8 +12447,8 @@ async function cmdTutor() {
   process.on("SIGTERM", stop);
 }
 function installService() {
-  const unitDir = join11(homedir(), ".config", "systemd", "user");
-  mkdirSync9(unitDir, { recursive: true });
+  const unitDir = join12(homedir(), ".config", "systemd", "user");
+  mkdirSync10(unitDir, { recursive: true });
   const cli = resolve(process.argv[1]);
   const vault = opt.vault ?? process.env.CI_OBSIDIAN_VAULT ?? die("pass --vault <dir> so the service knows your Obsidian vault");
   const args = [`--vault ${resolve(vault)}`, opt.port && `--port ${opt.port}`, opt.host && `--host ${opt.host}`, opt["public-url"] && `--public-url ${opt["public-url"]}`].filter(Boolean).join(" ");
@@ -12375,15 +12464,15 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 `;
-  writeFileSync8(join11(unitDir, "continuous-intelligence-tutor.service"), unit);
-  console.log(`Wrote ${join11(unitDir, "continuous-intelligence-tutor.service")}
+  writeFileSync9(join12(unitDir, "continuous-intelligence-tutor.service"), unit);
+  console.log(`Wrote ${join12(unitDir, "continuous-intelligence-tutor.service")}
 Enable it:   systemctl --user daemon-reload && systemctl --user enable --now continuous-intelligence-tutor
 Keep it running after logout:   loginctl enable-linger $USER`);
 }
 async function cmdCourse() {
   const root = repoRoot();
   const pr = prNumber();
-  const file = join11(root, STATE_DIR, "attempts", `pr-${pr}.json`);
+  const file = join12(root, STATE_DIR, "attempts", `pr-${pr}.json`);
   if (!existsSync8(file)) die(`no attempt for PR #${pr}; run assess first`);
   const attempt = JSON.parse(readFileSync7(file, "utf8"));
   if (!attempt.misses.length) return console.log("Your last attempt has no gaps to study.");
@@ -12397,7 +12486,7 @@ function cmdStatus() {
   const root = repoRoot();
   const pr = prNumber();
   const policy = loadPolicy(root);
-  const file = join11(root, recordPath(pr));
+  const file = join12(root, recordPath(pr));
   const record = existsSync8(file) ? JSON.parse(readFileSync7(file, "utf8")) : null;
   const labelLevel = opt.level && isLevel(opt.level) ? opt.level : void 0;
   const input = { pr, labelLevel, policy, record, secret: secret(), binding: (c) => checkBinding(root, c) };
@@ -12413,16 +12502,17 @@ function cmdStatus() {
 function cmdSecret() {
   if (positionals[1] !== "init") die("usage: continuous-intelligence secret init");
   if (existsSync8(SECRET_FILE)) return console.log(`Secret already exists at ${SECRET_FILE}`);
-  mkdirSync9(CONFIG_DIR, { recursive: true, mode: 448 });
-  writeFileSync8(SECRET_FILE, randomBytes4(32).toString("hex") + "\n", { mode: 384 });
+  mkdirSync10(CONFIG_DIR, { recursive: true, mode: 448 });
+  writeFileSync9(SECRET_FILE, randomBytes5(32).toString("hex") + "\n", { mode: 384 });
   console.log(`Created ${SECRET_FILE}
 Add it to the repository: gh secret set CI_SECRET < ${SECRET_FILE}`);
 }
 async function cmdApp() {
+  if (positionals[1] === "register") return appRegister();
   const { composeApp: composeApp2 } = await Promise.resolve().then(() => (init_compose(), compose_exports));
   const port = Number(opt.port ?? process.env.CI_APP_PORT ?? 7430);
   const host = opt.host ?? process.env.CI_APP_HOST ?? "127.0.0.1";
-  const home = resolve(opt.home ?? process.env.CI_APP_HOME ?? join11(homedir(), ".local", "share", "continuous-intelligence", "app"));
+  const home = resolve(opt.home ?? process.env.CI_APP_HOME ?? join12(homedir(), ".local", "share", "continuous-intelligence", "app"));
   const keyFile = opt["private-key"] ?? process.env.CI_APP_PRIVATE_KEY ?? die("pass --private-key <App private key .pem>");
   const live = !opt.offline;
   const deeptutor = live ? {
@@ -12446,6 +12536,21 @@ async function cmdApp() {
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+}
+async function appRegister() {
+  const { registerApp: registerApp2 } = await Promise.resolve().then(() => (init_register(), register_exports));
+  const org = opt.org ?? die("pass --org <github org>");
+  const out = resolve(opt.home ?? join12(CONFIG_DIR, "app"));
+  const r = await registerApp2({
+    org,
+    webhookUrl: opt["webhook-url"] ?? die("pass --webhook-url <e.g. a smee.io channel>"),
+    name: opt.name ?? `continuous-intelligence-${org}`,
+    homepage: opt["public-url"] ?? "https://github.com/factory-level/continuous-intelligence",
+    port: Number(opt.port ?? 7432),
+    outDir: out
+  }, (url) => console.log(`Open ${url} in a browser signed in to GitHub (an owner of ${org}) and click "Create GitHub App".`));
+  console.log(`Registered ${r.name} (id ${r.id}, slug ${r.slug}). Credentials saved in ${r.dir}.
+Install it: https://github.com/apps/${r.slug}/installations/new`);
 }
 async function cmdFakeGithub() {
   const { createFakeGitHub: createFakeGitHub2 } = await Promise.resolve().then(() => (init_fake_github(), fake_github_exports));

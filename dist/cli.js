@@ -9865,6 +9865,9 @@ async function recordQuizResults(dt2, workspace, sessionId2, turnId, answers) {
   if (!res.ok) throw new Error(`DeepTutor quiz-results \u2192 ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return await res.json();
 }
+function cleanVerdict(line) {
+  return line.replace(/\*\*/g, "").replace(/^\s*[✅⚠️❌\uFE0F]+\s*/u, "").replace(/^(correct|incorrect|partially correct|partly correct)\b\s*(\([^)]*\))?\s*[:.\-–—]?\s*/i, "").trim();
+}
 var TURN_IDLE_MS, DeepTutor;
 var init_deeptutor = __esm({
   "src/tutor/deeptutor.ts"() {
@@ -10061,7 +10064,7 @@ var init_deeptutor = __esm({
               const first = lines.find((l3) => /[✅⚠❌]/.test(l3)) ?? "";
               if (!first) return reject(new Error(`judge gave no verdict: ${text.trim().slice(0, 120)}`));
               const score = first.includes("\u2705") ? 1 : first.includes("\u26A0") ? 0.5 : 0;
-              resolve2({ score, feedback: first.replace(/\*\*/g, "").slice(0, 300) });
+              resolve2({ score, feedback: cleanVerdict(first).slice(0, 300) });
             }
           };
           ws.onerror = () => {
@@ -10143,7 +10146,7 @@ ${clip2(input.diff)}
   My answer: ${m.answer || "(blank)"}
   Feedback: ${m.feedback}`).join("\n") + `
 
-Teach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me.` + (input?.diff ? `
+Teach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me. Write it as a lesson page: no preamble, no first person, don't mention tools or access, and don't offer to continue.` + (input?.diff ? `
 
 \`\`\`diff
 ${clip2(input.diff)}

@@ -50,3 +50,7 @@ export async function post<T = unknown>(what: "course" | "exam" | "begin" | "ans
 export const pct = (n: number | undefined) => `${Math.round((n ?? 0) * 100)}%`;
 export const prUrl = (g: Pick<GateView, "repo" | "pr">) => `https://github.com/${g.repo}/pull/${g.pr}`;
 export const kindLabel: Record<Kind, string> = { mcq: "Multiple choice", explain: "Written answer", debug: "Debugging" };
+
+/** Strips a grader's emoji verdict prefix ("❌ Incorrect (…):") from older stored feedback. */
+export const cleanFeedback = (f: string) => f.replace(/\*\*/g, "").replace(/^\s*[✅⚠️❌\uFE0F]+\s*/u, "")
+  .replace(/^(correct|incorrect|partially correct|partly correct)\b\s*(\([^)]*\))?\s*[:.\-–—]?\s*/i, "").replace(/`/g, "").trim();

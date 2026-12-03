@@ -2,6 +2,7 @@ import { ArrowLeft, CheckCircle2, Clock, FileText, ListChecks, Loader2, RotateCc
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ErrorDetails } from "./chrome";
 import { kindLabel, pct, post, type GateView, type Kind } from "@/lib/api";
 
 /** The exam's start screen: what's on it, the clock, what passing takes. Questions are prepared in the background. */
@@ -58,7 +59,7 @@ export function Rules({ gate, reload, onBack }: { gate: GateView; reload: () => 
 
       {(err || e.status === "error") && (
         <Alert variant="destructive"><AlertTitle>The exam couldn't be prepared</AlertTitle>
-          <AlertDescription>{err ?? e.error}<Button className="mt-3" size="sm" variant="outline" onClick={() => { setErr(null); void post("exam").then(reload); }}>Try again</Button></AlertDescription></Alert>
+          <AlertDescription><p>Something stopped the questions from being written. Try again in a moment.</p><ErrorDetails error={err ?? e.error} /><Button className="mt-3" size="sm" variant="outline" onClick={() => { setErr(null); void post("exam").then(reload); }}>Try again</Button></AlertDescription></Alert>
       )}
 
       <div className="flex flex-col gap-3 rounded-xl border bg-muted/40 p-5 sm:flex-row sm:items-center sm:justify-between">

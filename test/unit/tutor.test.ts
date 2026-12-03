@@ -106,3 +106,12 @@ describe("tutor", () => {
     expect(s.push.recordJson).toContain('"pr": 43');
   });
 });
+
+import { cleanVerdict } from "../../src/tutor/deeptutor.js";
+describe("judge feedback", () => {
+  it("drops the emoji verdict and its label, keeping the explanation", () => {
+    expect(cleanVerdict("❌ **Incorrect** (not yet attempted): The answer misses QoS.")).toBe("The answer misses QoS.");
+    expect(cleanVerdict("⚠️ Partially correct — names retain but not QoS.")).toBe("names retain but not QoS.");
+    expect(cleanVerdict("✅ Correct. Good.")).toBe("Good.");
+  });
+});

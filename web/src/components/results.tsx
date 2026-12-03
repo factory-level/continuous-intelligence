@@ -3,8 +3,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { kindLabel, pct, post, prUrl, type Attempt, type GateView } from "@/lib/api";
-import { Prose } from "./chrome";
+import { cleanFeedback, kindLabel, pct, post, prUrl, type Attempt, type GateView } from "@/lib/api";
+import { ErrorDetails, Prose } from "./chrome";
 
 const duration = (a: Attempt) => {
   if (!a.startedAt || !a.submittedAt) return undefined;
@@ -35,11 +35,14 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
       <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> Overview</Button>
 
       <section className={cn("rounded-xl border p-6 sm:p-8", attempt.passed ? "border-success/30 bg-success/5" : "bg-card shadow-sm")}>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{attempt.passed ? (practice ? "Practice passed" : "You passed") : "Not passed yet"}</h1>
           {attempt.passed
             ? <Badge className="gap-1.5 bg-success text-success-foreground"><CheckCircle2 /> Passed</Badge>
-            : <Badge variant="outline" className="gap-1.5 border-destructive/30 text-destructive"><XCircle /> Not yet</Badge>}
-          <span className="text-sm text-muted-foreground">{practice ? "Practice" : "Attempt"} {attempt.n}</span>
+            : <Badge variant="outline" className="gap-1.5 border-destructive/30 text-destructive"><XCircle /> {isLatest && gate.status === "owed" ? "Merge blocked" : "Below the pass mark"}</Badge>}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span>{practice ? "Practice" : "Attempt"} {attempt.n}</span>
           {attempt.autoSubmitted && <Badge variant="outline" className="gap-1"><Clock /> Submitted when time ran out</Badge>}
         </div>
         <div className="mt-6 flex flex-wrap items-end gap-x-10 gap-y-4">
@@ -52,11 +55,13 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
             {time && <div><dt className="text-muted-foreground">Time</dt><dd className="tabular mt-0.5 text-lg font-medium">{time}</dd></div>}
           </dl>
         </div>
-        {stalled && gate.exam.error && <p className="mt-4 text-sm text-destructive">Preparing the retake stopped: {gate.exam.error}</p>}
+        {stalled && isLatest && gate.status === "owed" && (
+          <div className="mt-4 text-sm"><p className="text-destructive">Your retake couldn't be prepared. Try again.</p><ErrorDetails error={gate.exam.error} /></div>
+        )}
         <p className="mt-6 max-w-prose">
           {attempt.passed
             ? practice ? "Nice. That's recorded in DeepTutor and pushes your next review date out." : "The check on your pull request is green. You can merge."
-            : `Below are the questions you missed, with feedback.${isLatest ? " A short lesson on them is next, then a retake with fresh questions." : ""}`}
+            : `Below are the questions you missed, with feedback.${isLatest && !stalled && !attempt.remedialError && gate.status === "owed" ? " A short lesson on them is next, then a retake with fresh questions." : ""}`}
           {attempt.shortConcepts?.length ? ` Your written answer was too short for: ${attempt.shortConcepts.join(", ")}.` : ""}
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
@@ -77,7 +82,7 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
         <section>
           <h2 className="text-lg font-semibold tracking-tight">What you missed</h2>
           {attempt.remedialHtml
-            ? <Prose className="mt-4" html={attempt.remedialHtml} />
+            ? <Prose lesson className="mt-4" html={attempt.remedialHtml} />
             : attempt.remedialError || !isLatest || gate.exam.open || stalled
             ? <p className="mt-3 text-sm text-muted-foreground">The lesson on what you missed couldn't be written this time. The feedback below covers each question, and the full lesson is still available.</p>
             : <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> DeepTutor is writing a short lesson on the questions you missed…</p>}
@@ -95,7 +100,7 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
                   <span className="flex min-w-0 flex-1 items-center gap-3">
                     {ok ? <CheckCircle2 className="size-4 shrink-0 text-success" /> : <XCircle className="size-4 shrink-0 text-destructive" />}
                     <span className="tabular w-5 text-muted-foreground">{n + 1}</span>
-                    <span className="min-w-0 truncate">{r.conceptTitle}<span className="hidden text-muted-foreground sm:inline"> · {kindLabel[r.kind]}</span></span>
+                    <span className="min-w-0"><span className="line-clamp-2">{r.conceptTitle}<span className="hidden text-muted-foreground sm:inline"> · {kindLabel[r.kind]}</span></span><span className="block text-xs text-muted-foreground sm:hidden">{kindLabel[r.kind]}</span></span>
                   </span>
                   <span className={cn("tabular text-sm", ok ? "text-success" : "text-destructive")}>{pct(r.score)}</span>
                 </AccordionTrigger>
@@ -107,7 +112,7 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
                   </div>
                   <div>
                     <div className="text-xs font-medium text-muted-foreground">Feedback</div>
-                    <p className="mt-1 leading-relaxed">{r.feedback.replace(/`/g, "")}</p>
+                    <p className="mt-1 leading-relaxed">{cleanFeedback(r.feedback)}</p>
                   </div>
                 </AccordionContent>
               </AccordionItem>

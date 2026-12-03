@@ -64,7 +64,8 @@ export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<Session
       const text = await turn(`I wrote pull request #${p.pr} "${p.title ?? ""}" in ${p.repo} and didn't pass its knowledge assessment yet. ` +
         `These are the answers I got wrong or only partly right, with the grader's feedback:\n\n` +
         misses.map((m) => `- Q: ${m.question.prompt}\n  My answer: ${m.answer || "(blank)"}\n  Feedback: ${m.feedback}`).join("\n") +
-        `\n\nTeach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me.` +
+        `\n\nTeach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me. ` +
+        `Write it as a lesson page: no preamble, no first person, don't mention tools or access, and don't offer to continue.` +
         (input?.diff ? `\n\n\`\`\`diff\n${clip(input.diff)}\n\`\`\`` : ""), true);
       return text + linkLine();
     },

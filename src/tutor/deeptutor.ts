@@ -210,7 +210,7 @@ export class DeepTutor {
           const first = lines.find((l) => /[✅⚠❌]/.test(l)) ?? "";
           if (!first) return reject(new Error(`judge gave no verdict: ${text.trim().slice(0, 120)}`));
           const score = first.includes("✅") ? 1 : first.includes("⚠") ? 0.5 : 0;
-          resolve({ score, feedback: first.replace(/\*\*/g, "").slice(0, 300) });
+          resolve({ score, feedback: cleanVerdict(first).slice(0, 300) });
         }
       };
       ws.onerror = () => { clearTimeout(timer); reject(new Error("cannot reach DeepTutor judge")); };
@@ -237,4 +237,10 @@ export async function recordQuizResults(dt: DeepTutor, workspace: string, sessio
   });
   if (!res.ok) throw new Error(`DeepTutor quiz-results → ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return (await res.json()) as { recorded: boolean; notebook_count: number };
+}
+
+/** "❌ **Incorrect** (not yet attempted): The answer…" → "The answer…". The page shows its own verdict icon. */
+export function cleanVerdict(line: string): string {
+  return line.replace(/\*\*/g, "").replace(/^\s*[✅⚠️❌\uFE0F]+\s*/u, "")
+    .replace(/^(correct|incorrect|partially correct|partly correct)\b\s*(\([^)]*\))?\s*[:.\-–—]?\s*/i, "").trim();
 }

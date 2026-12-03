@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { pct, prUrl, type GateView, type Topic } from "@/lib/api";
-import { PrHeading } from "./chrome";
+import { ErrorDetails, PrHeading } from "./chrome";
 
 function topicStatus(t: Topic, gate: GateView): { label: string; tone: "todo" | "done" | "info" | "muted" } {
   if (!t.required) return { label: "Not part of this exam", tone: "muted" };
@@ -29,8 +29,10 @@ function Hero({ gate, onExam, onLesson }: { gate: GateView; onExam: () => void; 
   );
   if (gate.status === "owed") return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
-      <Badge variant="outline" className="gap-1.5 border-destructive/30 text-destructive"><XCircle /> Merge blocked</Badge>
-      <h2 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">Take a short exam to merge</h2>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">Take a short exam to merge</h2>
+        <Badge variant="outline" className="gap-1.5 border-destructive/30 text-destructive"><XCircle /> Merge blocked</Badge>
+      </div>
       <p className="mt-2 max-w-prose text-muted-foreground">
         This pull request uses {owed.length === 1 ? "one idea" : `${owed.length} ideas`} you haven't been tested on yet.
         Pass a {gate.timeLimitMin}-minute exam and the check turns green.{gate.exam.history.length ? ` You've had ${gate.exam.history.length} attempt${gate.exam.history.length === 1 ? "" : "s"} so far${last ? ` (last: ${pct(last.score)})` : ""}.` : ""}
@@ -43,8 +45,10 @@ function Hero({ gate, onExam, onLesson }: { gate: GateView; onExam: () => void; 
   );
   if (gate.status === "passed" || gate.status === "satisfied") return (
     <section className="rounded-xl border border-success/30 bg-success/5 p-6 sm:p-8">
-      <Badge className="gap-1.5 bg-success text-success-foreground"><CheckCircle2 /> Ready to merge</Badge>
-      <h2 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">{gate.status === "passed" ? `You passed${last?.passed ? ` with ${pct(last.score)}` : ""}` : "Nothing new to learn"}</h2>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{gate.status === "passed" ? `You passed${last?.passed ? ` with ${pct(last.score)}` : ""}` : "Nothing new to learn"}</h2>
+        <Badge className="gap-1.5 bg-success text-success-foreground"><CheckCircle2 /> Ready to merge</Badge>
+      </div>
       <p className="mt-2 max-w-prose text-muted-foreground">
         {gate.status === "passed"
           ? "The check on this pull request is green. What you proved is saved, so later pull requests won't ask about it again."
@@ -136,13 +140,17 @@ export function StateAlerts({ gate }: { gate: GateView }) {
           <p>{(gate.reason ?? "").replace(/^No exam needed: (.)/, (_, c: string) => c.toUpperCase())}</p>
           {gate.scope.skipped.length > 0 && (gate.scope.paths.length > 0 || gate.scope.ignorePaths.length > 0) && (
             <p>Examined paths: <code className="font-mono text-xs text-foreground">{gate.scope.paths.length ? gate.scope.paths.join(", ") : "any file"}</code>
-              {gate.scope.ignorePaths.length > 0 && <> except <code className="font-mono text-xs text-foreground">{gate.scope.ignorePaths.join(", ")}</code></>}. The check is neutral, so you can merge.</p>
+              {gate.scope.ignorePaths.length > 0 && <> except <code className="font-mono text-xs text-foreground">{gate.scope.ignorePaths.join(", ")}</code></>}.</p>
           )}
+          <p>This check won't block the merge.</p>
         </AlertDescription></Alert>
+      )}
+      {gate.status === "not_applicable" && (
+        <Button size="lg" asChild><a href={prUrl(gate)} target="_blank" rel="noreferrer">Back to the pull request <ArrowRight /></a></Button>
       )}
       {gate.status === "error" && (
         <Alert variant="destructive"><AlertTriangle /><AlertTitle>Something went wrong</AlertTitle>
-          <AlertDescription>{gate.error} Click <strong>Re-evaluate</strong> on the check in GitHub to try again.</AlertDescription></Alert>
+          <AlertDescription><p>The check couldn't finish reading this pull request. Click <strong>Re-evaluate</strong> on the check in GitHub to try again.</p><ErrorDetails error={gate.error} /></AlertDescription></Alert>
       )}
     </>
   );

@@ -127,7 +127,7 @@ export function Runner({ gate, attempt, skew, reload }: { gate: GateView; attemp
               <li key={x.id}>
                 <button type="button" onClick={() => go(n)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50">
                   <span className="tabular w-6 text-muted-foreground">{n + 1}</span>
-                  <span className="min-w-0 flex-1 truncate">{x.conceptTitle}<span className="hidden text-muted-foreground sm:inline"> · {kindLabel[x.kind]}</span></span>
+                  <span className="min-w-0 flex-1"><span className="line-clamp-2">{x.conceptTitle}</span><span className="block text-xs text-muted-foreground sm:hidden">{kindLabel[x.kind]}</span></span><span className="hidden shrink-0 text-sm text-muted-foreground sm:inline">{kindLabel[x.kind]}</span>
                   {flags.includes(x.id) && <Flag className="size-4 text-warning" />}
                   {answered(x.id) ? <Badge variant="secondary" className="gap-1"><Check />Answered</Badge> : <Badge variant="outline" className="text-destructive">Unanswered</Badge>}
                 </button>

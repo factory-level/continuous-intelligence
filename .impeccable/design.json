@@ -1,0 +1,510 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:00:00Z",
+  "title": "Design System: continuous-intelligence",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(1 0 0)",
+        "dark": "oklch(0.145 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "canonical": "oklch(0.145 0 0)",
+        "dark": "oklch(0.985 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Paper (card)",
+        "canonical": "oklch(1 0 0)",
+        "dark": "oklch(0.205 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Exam Ink",
+        "canonical": "oklch(0.205 0 0)",
+        "dark": "oklch(0.922 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "neutral",
+        "displayName": "Ink Contrast",
+        "canonical": "oklch(0.985 0 0)",
+        "dark": "oklch(0.205 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "oklch(0.97 0 0)",
+        "dark": "oklch(0.269 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Mist (muted)",
+        "canonical": "oklch(0.97 0 0)",
+        "dark": "oklch(0.269 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Pewter",
+        "canonical": "oklch(0.556 0 0)",
+        "dark": "oklch(0.708 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(0.922 0 0)",
+        "dark": "oklch(1 0 0 / 10%)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Hairline (input)",
+        "canonical": "oklch(0.922 0 0)",
+        "dark": "oklch(1 0 0 / 15%)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "ring": {
+        "role": "neutral",
+        "displayName": "Focus Grey",
+        "canonical": "oklch(0.708 0 0)",
+        "dark": "oklch(0.556 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "destructive": {
+        "role": "status",
+        "displayName": "Block Red",
+        "canonical": "oklch(0.577 0.245 27.325)",
+        "dark": "oklch(0.704 0.191 22.216)",
+        "tonalRamp": [
+          "oklch(0.15 0.2 27.325)",
+          "oklch(0.27 0.2 27.325)",
+          "oklch(0.39 0.2 27.325)",
+          "oklch(0.51 0.2 27.325)",
+          "oklch(0.63 0.2 27.325)",
+          "oklch(0.75 0.2 27.325)",
+          "oklch(0.87 0.2 27.325)",
+          "oklch(0.95 0.2 27.325)"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Merge Green",
+        "canonical": "oklch(0.52 0.13 155)",
+        "dark": "oklch(0.72 0.15 155)",
+        "tonalRamp": [
+          "oklch(0.15 0.13 155)",
+          "oklch(0.27 0.13 155)",
+          "oklch(0.39 0.13 155)",
+          "oklch(0.51 0.13 155)",
+          "oklch(0.63 0.13 155)",
+          "oklch(0.75 0.13 155)",
+          "oklch(0.87 0.13 155)",
+          "oklch(0.95 0.13 155)"
+        ]
+      },
+      "success-foreground": {
+        "role": "status",
+        "displayName": "Merge Green Contrast",
+        "canonical": "oklch(0.985 0 0)",
+        "dark": "oklch(0.18 0.03 155)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.87 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Clock Amber",
+        "canonical": "oklch(0.6 0.15 65)",
+        "dark": "oklch(0.8 0.14 75)",
+        "tonalRamp": [
+          "oklch(0.15 0.15 65)",
+          "oklch(0.27 0.15 65)",
+          "oklch(0.39 0.15 65)",
+          "oklch(0.51 0.15 65)",
+          "oklch(0.63 0.15 65)",
+          "oklch(0.75 0.15 65)",
+          "oklch(0.87 0.15 65)",
+          "oklch(0.95 0.15 65)"
+        ]
+      },
+      "warning-foreground": {
+        "role": "status",
+        "displayName": "Clock Amber Contrast",
+        "canonical": "oklch(0.2 0.03 65)",
+        "dark": "oklch(0.2 0.03 65)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 65)",
+          "oklch(0.27 0.03 65)",
+          "oklch(0.39 0.03 65)",
+          "oklch(0.51 0.03 65)",
+          "oklch(0.63 0.03 65)",
+          "oklch(0.75 0.03 65)",
+          "oklch(0.87 0.03 65)",
+          "oklch(0.95 0.03 65)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page-title": {
+        "displayName": "Page title",
+        "purpose": "PR title and screen h1s."
+      },
+      "hero-title": {
+        "displayName": "Hero title",
+        "purpose": "Status sentence in the hero panel; lesson article titles."
+      },
+      "section-title": {
+        "displayName": "Section title",
+        "purpose": "Page sections."
+      },
+      "score": {
+        "displayName": "Score",
+        "purpose": "Results percentage only."
+      },
+      "stat": {
+        "displayName": "Stat",
+        "purpose": "Rules screen facts."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Sentences, 65ch max."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Supporting text, rows, alerts."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Badges, chips, field labels."
+      },
+      "timer": {
+        "displayName": "Timer",
+        "purpose": "Countdown only."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "SHA, paths, identifiers, key hints, debug answers."
+      }
+    },
+    "shadows": [
+      {
+        "name": "action-panel",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Only on the hero or results panel awaiting action (merge blocked, not passed)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Colour and background changes on buttons, chips, rows and the timer."
+      },
+      {
+        "name": "urgent-pulse",
+        "value": "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
+        "purpose": "Timer under thirty seconds only."
+      },
+      {
+        "name": "dialog",
+        "value": "100ms fade and zoom-95",
+        "purpose": "Submit confirmation dialog."
+      },
+      {
+        "name": "spinner",
+        "value": "spin 1s linear infinite",
+        "purpose": "Loader icon while DeepTutor writes or grades."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      }
+    ],
+    "layout": {
+      "container": "768px (max-w-3xl)",
+      "fullStopColumn": "448px",
+      "gutter": "16px, 24px from sm",
+      "appBarHeight": "56px",
+      "measure": "65ch"
+    },
+    "dark": "Every colour token has a dark value (see colorMeta.*.dark); applied under the .dark class."
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one step per screen that moves the check toward green.",
+      "html": "<button class=\"ds-btn-primary\">Start the exam <svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:10px;border:1px solid transparent;font-family:'Geist Variable',sans-serif;font-size:14px;font-weight:500;cursor:pointer;transition:all .15s;outline:none;background:var(--primary, oklch(0.205 0 0));color:var(--primary-foreground, oklch(0.985 0 0));}.ds-btn-primary:hover{background:color-mix(in oklch,var(--primary, oklch(0.205 0 0)) 80%,transparent);}.ds-btn-primary:focus-visible{box-shadow:0 0 0 3px color-mix(in oklch,var(--ring, oklch(0.708 0 0)) 50%,transparent);border-color:var(--ring, oklch(0.708 0 0));}.ds-btn-primary:active{transform:translateY(1px);}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "The alternative path beside the primary.",
+      "html": "<button class=\"ds-btn-outline\">Read the lesson first</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:10px;border:1px solid transparent;font-family:'Geist Variable',sans-serif;font-size:14px;font-weight:500;cursor:pointer;transition:all .15s;outline:none;background:var(--background, oklch(1 0 0));color:var(--foreground, oklch(0.145 0 0));border-color:var(--border, oklch(0.922 0 0));}.ds-btn-outline:hover{background:var(--muted, oklch(0.97 0 0));}.ds-btn-outline:focus-visible{box-shadow:0 0 0 3px color-mix(in oklch,var(--ring, oklch(0.708 0 0)) 50%,transparent);border-color:var(--ring, oklch(0.708 0 0));}.ds-btn-outline:active{transform:translateY(1px);}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Back-navigation and the Details trigger.",
+      "html": "<button class=\"ds-btn-ghost\">Overview</button>",
+      "css": ".ds-btn-ghost{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:10px;border:1px solid transparent;font-family:'Geist Variable',sans-serif;font-size:14px;font-weight:500;cursor:pointer;transition:all .15s;outline:none;height:28px;font-size:13px;background:transparent;color:var(--muted-foreground, oklch(0.556 0 0));}.ds-btn-ghost:hover{background:var(--muted, oklch(0.97 0 0));color:var(--foreground, oklch(0.145 0 0));}.ds-btn-ghost:focus-visible{box-shadow:0 0 0 3px color-mix(in oklch,var(--ring, oklch(0.708 0 0)) 50%,transparent);border-color:var(--ring, oklch(0.708 0 0));}"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-success",
+      "description": "Pill badges beside a heading: ready to merge, merge blocked, neutral fact.",
+      "html": "<span class=\"ds-badge ds-badge-success\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/></svg> Ready to merge</span> <span class=\"ds-badge ds-badge-blocked\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/></svg> Merge blocked</span> <span class=\"ds-badge ds-badge-outline\">Medium exam</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:2px 8px;border-radius:26px;border:1px solid transparent;font-family:'Geist Variable',sans-serif;font-size:12px;font-weight:500;white-space:nowrap;}.ds-badge-success{background:var(--success, oklch(0.52 0.13 155));color:var(--success-foreground, oklch(0.985 0 0));}.ds-badge-blocked{color:var(--destructive, oklch(0.577 0.245 27.325));border-color:color-mix(in oklch,var(--destructive, oklch(0.577 0.245 27.325)) 30%,transparent);}.ds-badge-outline{color:var(--foreground, oklch(0.145 0 0));border-color:var(--border, oklch(0.922 0 0));}"
+    },
+    {
+      "name": "Hero Status Panel",
+      "kind": "card",
+      "refersTo": "status-panel",
+      "description": "Heading with badge beside it, one sentence, one primary action.",
+      "html": "<section class=\"ds-hero\"><div class=\"ds-hero-head\"><h2>Take a short exam to merge</h2><span class=\"ds-hero-badge\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/></svg> Merge blocked</span></div><p>This pull request uses 3 ideas you haven't been tested on yet. Pass a 20-minute exam and the check turns green.</p><button class=\"ds-hero-btn\">Start the exam <svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button></section>",
+      "css": ".ds-hero{border:1px solid var(--border, oklch(0.922 0 0));border-radius:14px;background:var(--background, oklch(1 0 0));padding:32px;box-shadow:0 1px 2px rgb(0 0 0 / .05);font-family:'Geist Variable',sans-serif;color:var(--foreground, oklch(0.145 0 0));max-width:720px;}.ds-hero-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px;}.ds-hero h2{margin:0;font-size:24px;font-weight:600;letter-spacing:-.025em;}.ds-hero-badge{display:inline-flex;align-items:center;gap:6px;height:20px;padding:2px 8px;border-radius:26px;border:1px solid color-mix(in oklch,var(--destructive, oklch(0.577 0.245 27.325)) 30%,transparent);color:var(--destructive, oklch(0.577 0.245 27.325));font-size:12px;font-weight:500;}.ds-hero p{margin:8px 0 0;color:var(--muted-foreground, oklch(0.556 0 0));max-width:65ch;line-height:1.5;}.ds-hero-btn{margin-top:24px;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:10px;border:0;background:var(--primary, oklch(0.205 0 0));color:var(--primary-foreground, oklch(0.985 0 0));font-size:14px;font-weight:500;cursor:pointer;}.ds-hero-btn:hover{background:color-mix(in oklch,var(--primary, oklch(0.205 0 0)) 80%,transparent);}.ds-hero-btn:focus-visible{box-shadow:0 0 0 3px color-mix(in oklch,var(--ring, oklch(0.708 0 0)) 50%,transparent);border-color:var(--ring, oklch(0.708 0 0));}"
+    },
+    {
+      "name": "Answer Textarea",
+      "kind": "input",
+      "refersTo": "textarea",
+      "description": "Written answer field with a tabular character count beneath.",
+      "html": "<div class=\"ds-field\"><textarea class=\"ds-textarea\" placeholder=\"Explain in your own words…\"></textarea><p class=\"ds-count\">0 / 200 characters minimum</p></div>",
+      "css": ".ds-field{font-family:'Geist Variable',sans-serif;max-width:640px;}.ds-textarea{display:block;width:100%;min-height:192px;padding:8px 10px;border:1px solid var(--input, oklch(0.922 0 0));border-radius:10px;background:transparent;color:var(--foreground, oklch(0.145 0 0));font:inherit;font-size:16px;line-height:1.625;outline:none;transition:border-color .15s,box-shadow .15s;}.ds-textarea::placeholder{color:var(--muted-foreground, oklch(0.556 0 0));}.ds-textarea:focus-visible{box-shadow:0 0 0 3px color-mix(in oklch,var(--ring, oklch(0.708 0 0)) 50%,transparent);border-color:var(--ring, oklch(0.708 0 0));}.ds-count{margin:8px 0 0;font-size:14px;color:var(--muted-foreground, oklch(0.556 0 0));font-variant-numeric:tabular-nums;}"
+    },
+    {
+      "name": "Multiple Choice Option",
+      "kind": "custom",
+      "refersTo": "mcq-choice",
+      "description": "Bordered choice row with radio and number-key hint; selected row gets a foreground ring.",
+      "html": "<label class=\"ds-choice\"><span class=\"ds-radio\"></span><span class=\"ds-choice-text\">It retries the request with backoff.</span><kbd>1</kbd></label><label class=\"ds-choice ds-choice-on\"><span class=\"ds-radio ds-radio-on\"></span><span class=\"ds-choice-text\">It caches the response by key.</span><kbd>2</kbd></label>",
+      "css": ".ds-choice{display:flex;align-items:flex-start;gap:12px;padding:16px;margin-bottom:12px;border:1px solid var(--border, oklch(0.922 0 0));border-radius:14px;font-family:'Geist Variable',sans-serif;color:var(--foreground, oklch(0.145 0 0));cursor:pointer;transition:background .15s;}.ds-choice:hover{background:color-mix(in oklch,var(--muted, oklch(0.97 0 0)) 50%,transparent);}.ds-choice-on{border-color:var(--foreground, oklch(0.145 0 0));box-shadow:0 0 0 1px var(--foreground, oklch(0.145 0 0));background:color-mix(in oklch,var(--muted, oklch(0.97 0 0)) 60%,transparent);}.ds-radio{flex:none;width:16px;height:16px;margin-top:2px;border-radius:50%;border:1px solid var(--input, oklch(0.922 0 0));}.ds-radio-on{background:var(--primary, oklch(0.205 0 0));border-color:var(--primary, oklch(0.205 0 0));box-shadow:inset 0 0 0 4px var(--primary, oklch(0.205 0 0)),inset 0 0 0 8px var(--primary-foreground, oklch(0.985 0 0));}.ds-choice-text{flex:1;line-height:1.625;}.ds-choice kbd{font-family:'Geist Mono Variable',ui-monospace,monospace;font-size:12px;color:var(--muted-foreground, oklch(0.556 0 0));border:1px solid var(--border, oklch(0.922 0 0));border-radius:4px;padding:0 6px;}"
+    },
+    {
+      "name": "Question Navigator",
+      "kind": "nav",
+      "refersTo": "question-chip",
+      "description": "Numbered chips in the Runner bar: unanswered, answered, current, flagged.",
+      "html": "<nav class=\"ds-qnav\"><button class=\"ds-chip ds-chip-done\">1</button><button class=\"ds-chip ds-chip-cur\">2</button><button class=\"ds-chip ds-chip-flag\">3<span></span></button><button class=\"ds-chip\">4</button></nav>",
+      "css": ".ds-qnav{display:flex;flex-wrap:wrap;gap:6px;}.ds-chip{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:8px;border:1px solid var(--border, oklch(0.922 0 0));background:transparent;color:var(--muted-foreground, oklch(0.556 0 0));font-family:'Geist Variable',sans-serif;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;transition:background .15s;}.ds-chip:hover{background:var(--muted, oklch(0.97 0 0));}.ds-chip:focus-visible{outline:none;box-shadow:0 0 0 2px var(--ring, oklch(0.708 0 0));}.ds-chip-done{border-color:transparent;background:var(--secondary, oklch(0.97 0 0));color:var(--foreground, oklch(0.145 0 0));}.ds-chip-cur,.ds-chip-cur:hover{border-color:var(--foreground, oklch(0.145 0 0));background:var(--foreground, oklch(0.145 0 0));color:var(--background, oklch(1 0 0));}.ds-chip-flag span{position:absolute;top:-4px;right:-4px;width:10px;height:10px;border-radius:50%;border:2px solid var(--background, oklch(1 0 0));background:var(--warning, oklch(0.6 0.15 65));}"
+    },
+    {
+      "name": "Countdown Timer",
+      "kind": "custom",
+      "refersTo": "timer",
+      "description": "Mono tabular countdown; amber under two minutes, red and pulsing under thirty seconds.",
+      "html": "<div class=\"ds-timer\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg>14:52</div> <div class=\"ds-timer ds-timer-warn\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg>1:47</div> <div class=\"ds-timer ds-timer-urgent\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg>0:24</div>",
+      "css": ".ds-timer{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--border, oklch(0.922 0 0));border-radius:10px;font-family:'Geist Mono Variable',ui-monospace,monospace;font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--foreground, oklch(0.145 0 0));transition:color .15s,background .15s;}.ds-timer-warn{color:var(--warning, oklch(0.6 0.15 65));border-color:color-mix(in oklch,var(--warning, oklch(0.6 0.15 65)) 50%,transparent);background:color-mix(in oklch,var(--warning, oklch(0.6 0.15 65)) 10%,transparent);}.ds-timer-urgent{color:var(--destructive, oklch(0.577 0.245 27.325));border-color:color-mix(in oklch,var(--destructive, oklch(0.577 0.245 27.325)) 50%,transparent);background:color-mix(in oklch,var(--destructive, oklch(0.577 0.245 27.325)) 10%,transparent);animation:ds-pulse 2s cubic-bezier(.4,0,.6,1) infinite;}@keyframes ds-pulse{50%{opacity:.5;}}"
+    },
+    {
+      "name": "Error Details",
+      "kind": "custom",
+      "refersTo": "error-details",
+      "description": "A plain sentence, then a muted Details disclosure holding the raw error in mono.",
+      "html": "<div class=\"ds-err\"><p>The check couldn't finish reading this pull request. Click <strong>Re-evaluate</strong> on the check in GitHub to try again.</p><details><summary><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg> Details</summary><code>DeepTutor request failed: 502 Bad Gateway</code></details></div>",
+      "css": ".ds-err{font-family:'Geist Variable',sans-serif;font-size:14px;color:var(--destructive, oklch(0.577 0.245 27.325));border:1px solid var(--border, oklch(0.922 0 0));border-radius:10px;padding:8px 10px;max-width:640px;}.ds-err p{margin:0;}.ds-err summary{display:inline-flex;align-items:center;gap:4px;margin-top:8px;font-size:12px;color:var(--muted-foreground, oklch(0.556 0 0));cursor:pointer;list-style:none;}.ds-err summary:hover{color:var(--foreground, oklch(0.145 0 0));}.ds-err summary:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in oklch,var(--ring, oklch(0.708 0 0)) 50%,transparent);border-radius:4px;}.ds-err code{display:block;margin-top:4px;font-family:'Geist Mono Variable',ui-monospace,monospace;font-size:12px;color:var(--muted-foreground, oklch(0.556 0 0));word-break:break-word;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Proctor",
+    "overview": "This is an Operate surface: a developer arrives from a blocked GitHub check, does one job, and leaves with the check green. The visual world is shadcn's own grammar (radix-nova preset, neutral base) used as-is: white and near-black surfaces, one ink accent, stock components, hairline borders, generous radius. Nothing on the page competes with the task. The system does not try to look like a brand; it tries to look like a fair exam room.\n\nThe brand lives in the details rather than the surfaces. Copy is plain language (\"exam\", \"topics\", \"ready to merge\"), every number that changes or is compared is set in tabular figures, and the monospace face appears only where the content is literally machine text: the countdown, the commit SHA, code, paths and identifiers. Colour carries meaning only: green means ready to merge or correct, amber means time is getting short or something is flagged, red means blocked, wrong or out of time.\n\nDensity is calm and single-column. Each screen has one clear primary action, the status of the pull request is always stated in a sentence and a badge beside its heading, and technical detail is always one \"Details\" click away rather than in the body.",
+    "keyCharacteristics": [
+      "Stock shadcn components on neutral surfaces; no custom visual layer.",
+      "One ink accent (near-black in light, near-white in dark); chroma reserved for status.",
+      "Tabular figures for every score, count, time and attempt number.",
+      "Geist for everything human; Geist Mono only for the timer, the SHA and code.",
+      "One primary action per screen; everything else outline or ghost.",
+      "Raw errors and identifiers live behind a \"Details\" disclosure."
+    ],
+    "rules": [
+      {
+        "name": "The Ink Only Rule",
+        "body": "The primary colour is neutral ink. There is no brand hue; anything chromatic on the page is a status.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Means Something Rule",
+        "body": "Green, amber and red are used only for merge state, correctness, time pressure and flags. Never use them for decoration, section identity or emphasis.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tint Not Fill Rule",
+        "body": "Status panels are tinted (border at 30%, background at 5 to 10%); solid status fills are reserved for the small badge.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Every score, count, duration, timer, attempt number and question number carries tabular figures (`.tabular`). Numbers must not shimmy when they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is Machine Text Rule",
+        "body": "Geist Mono appears only for the timer, the commit SHA, and code (paths, identifiers, keys, debug answers). Never for labels, headings or decoration.",
+        "section": "typography"
+      },
+      {
+        "name": "The Lesson Sits Below Rule",
+        "body": "Server-rendered lesson prose has its headings stepped down (h1 1.25rem, h2 1.125rem, h3 1rem) so they never outrank the page's own section headings.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Next Step Rule",
+        "body": "Every screen has exactly one primary (filled) button, the step that moves the check toward green. Alternatives are outline; navigation back is ghost.",
+        "section": "layout"
+      },
+      {
+        "name": "The Runner Frame Rule",
+        "body": "The exam keeps its frame: a sticky bar with the question count, answered count, progress bar, countdown and a row of numbered question chips; a fixed footer with Back, Flag, the save state, and Next (or Review answers, or Submit exam) pushed to the right.",
+        "section": "layout"
+      },
+      {
+        "name": "The Border First Rule",
+        "body": "Separate with a hairline border or divider before reaching for a shadow; a shadow is reserved for the one panel awaiting action.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use stock shadcn components and tokens from `web/src/index.css` as they are; add a token (as success and warning were) rather than a one-off colour.",
+      "**Do** put the status badge beside its heading, on the same row.",
+      "**Do** give each screen one filled primary button; make the rest outline or ghost.",
+      "**Do** set every score, count, time and number in tabular figures.",
+      "**Do** write a plain sentence for every error and put the raw error in an ErrorDetails disclosure beneath it.",
+      "**Do** say \"exam\", \"topics\" and \"ready to merge\"; put levels, identifiers, paths and pass-mark mechanics behind \"Details\".",
+      "**Do** render lesson Markdown with the stepped-down lesson prose size.",
+      "**Do** keep the Runner frame: sticky bar with countdown and question chips; footer with Back, Flag, Saved, Next."
+    ],
+    "donts": [
+      "**Don't** put raw backend error text in body copy or alert descriptions.",
+      "**Don't** place a status badge above a heading as a label.",
+      "**Don't** use Geist Mono for anything but the timer, the SHA and code.",
+      "**Don't** use green, amber or red for decoration; they are status only.",
+      "**Don't** introduce a brand hue, gradients or a second accent.",
+      "**Don't** let lesson prose headings match or outrank the page's section headings.",
+      "**Don't** show two filled buttons side by side."
+    ]
+  }
+}

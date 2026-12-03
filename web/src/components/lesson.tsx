@@ -4,7 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { post, type GateView } from "@/lib/api";
-import { Prose } from "./chrome";
+import { ErrorDetails, Prose } from "./chrome";
 
 export function Lesson({ gate, reload, onBack, onExam }: { gate: GateView; reload: () => Promise<unknown>; onBack: () => void; onExam: () => void }) {
   const c = gate.course;
@@ -33,14 +33,14 @@ export function Lesson({ gate, reload, onBack, onExam }: { gate: GateView; reloa
       )}
       {c.status === "error" && (
         <Alert variant="destructive"><AlertTitle>The lesson couldn't be written</AlertTitle>
-          <AlertDescription>{c.error}<Button className="mt-3" size="sm" variant="outline" onClick={() => post("course").then(reload)}>Try again</Button></AlertDescription></Alert>
+          <AlertDescription><p>Something stopped DeepTutor from writing it. Try again in a moment.</p><ErrorDetails error={c.error} /><Button className="mt-3" size="sm" variant="outline" onClick={() => post("course").then(reload)}>Try again</Button></AlertDescription></Alert>
       )}
       {c.status === "ready" && (
         <>
           {c.lessons.map((l, i) => (
             <article key={i} className="border-t pt-8 first-of-type:border-t-0 first-of-type:pt-0">
               <h2 className="text-xl font-semibold tracking-tight">{l.title}</h2>
-              <Prose className="mt-4" html={l.html} />
+              <Prose lesson className="mt-4" html={l.html} />
             </article>
           ))}
           <div className="flex flex-col gap-3 border-t pt-8 sm:flex-row sm:items-center sm:justify-between">

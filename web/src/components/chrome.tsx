@@ -1,6 +1,7 @@
-import { ExternalLink, GitPullRequest, ShieldCheck } from "lucide-react";
+import { ChevronDown, ExternalLink, GitPullRequest, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { prUrl, type GateView } from "@/lib/api";
 
 /** Thin app bar: product mark, the PR it gates, and a way back to GitHub. */
@@ -48,9 +49,22 @@ export function Page({ children, wide }: { children: ReactNode; wide?: boolean }
 }
 
 /** Lesson and question bodies are server-rendered Markdown. */
-export function Prose({ html, className = "" }: { html: string; className?: string }) {
+export function Prose({ html, className = "", lesson }: { html: string; className?: string; lesson?: boolean }) {
+  // Lesson headings sit below the page's own section headings.
+  const size = lesson ? "prose-h1:text-xl prose-h2:text-lg prose-h3:text-base" : "";
   return (
-    <div className={`prose prose-neutral max-w-none dark:prose-invert prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-pre:prose-code:bg-transparent prose-pre:prose-code:p-0 prose-headings:tracking-tight ${className}`}
+    <div className={`${size} prose prose-neutral max-w-none dark:prose-invert prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-pre:prose-code:bg-transparent prose-pre:prose-code:p-0 prose-headings:tracking-tight ${className}`}
       dangerouslySetInnerHTML={{ __html: html }} />
+  );
+}
+
+/** A plain sentence for the person; the raw error, for whoever debugs it, one click away. */
+export function ErrorDetails({ error }: { error?: string }) {
+  if (!error) return null;
+  return (
+    <Collapsible className="mt-2">
+      <CollapsibleTrigger className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ChevronDown className="size-3" /> Details</CollapsibleTrigger>
+      <CollapsibleContent className="mt-1 font-mono text-xs break-words text-muted-foreground">{error}</CollapsibleContent>
+    </Collapsible>
   );
 }

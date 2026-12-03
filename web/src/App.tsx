@@ -3,7 +3,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AppBar, Page } from "@/components/chrome";
+import { AppBar, ErrorDetails, Page } from "@/components/chrome";
 import { Lesson } from "@/components/lesson";
 import { Overview } from "@/components/overview";
 import { Grading, Results } from "@/components/results";
@@ -41,7 +41,7 @@ export default function App() {
       <AppBar />
       <Page>
         {error
-          ? <Alert variant="destructive"><AlertTriangle /><AlertTitle>This link doesn't work</AlertTitle><AlertDescription>{error}. Open the check's Details link from the pull request again.</AlertDescription></Alert>
+          ? <Alert variant="destructive"><AlertTriangle /><AlertTitle>This link doesn't work</AlertTitle><AlertDescription><p>Open the check's Details link from the pull request again.</p><ErrorDetails error={error} /></AlertDescription></Alert>
           : <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</div>}
       </Page>
     </>

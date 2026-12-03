@@ -1,4 +1,4 @@
-# Continuous Intelligence Continuous Development
+# Continuous Intelligence, Continuous Development
 
 **`continuous-intelligence`**: a required pull-request check that you can only pass by showing you understand the code you're merging.
 

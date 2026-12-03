@@ -2,6 +2,25 @@
   "name": "continuous-intelligence",
   "version": "0.1.0",
   "description": "Continuous Intelligence Continuous Development: a required PR check that verifies the developer understands the code they merge.",
+  "license": "MIT",
+  "author": "Calvin Edwards",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/factory-level/continuous-intelligence.git"
+  },
+  "homepage": "https://github.com/factory-level/continuous-intelligence#readme",
+  "bugs": {
+    "url": "https://github.com/factory-level/continuous-intelligence/issues"
+  },
+  "keywords": [
+    "github-app",
+    "pull-request",
+    "code-review",
+    "learning",
+    "deeptutor",
+    "claude",
+    "ai-assisted-development"
+  ],
   "type": "module",
   "private": true,
   "bin": {

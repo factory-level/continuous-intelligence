@@ -1,5 +1,5 @@
 // Spikes 1+2: can DeepTutor hold a per-learner concept ledger with review dates the App can read back? No LLM calls.
-// Usage: node spikes/deeptutor-ledger.mjs   (needs deploy/deeptutor running; creates workspace "ci: spike-learner")
+// Usage: node docs/spikes/deeptutor-ledger.mjs   (needs deploy/deeptutor running; creates workspace "ci: spike-learner")
 const API="http://127.0.0.1:8001";
 const j = async (method, path, ws, body) => { const r = await fetch(API+path, {method, headers:{"content-type":"application/json", ...(ws?{"x-deeptutor-workspace":ws}:{})}, body: body?JSON.stringify(body):undefined}); const t = await r.text(); let d; try{d=JSON.parse(t)}catch{d=t}; if(!r.ok) console.log("!!", method, path, r.status, String(t).slice(0,300)); return d; };
 const reg = await j("GET","/api/settings/workspace/registrations");

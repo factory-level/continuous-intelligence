@@ -12,7 +12,7 @@ Unit tests check that code is correct. Security scans check that it's safe. cont
 ```
 
 <p align="center">
-  <img src="docs/screenshots/exam-1-overview.png" width="32%" alt="Overview: the topics this pull request uses">
+  <img src="docs/screenshots/review-1-overview-passed.png" width="32%" alt="Overview: the topics this pull request uses">
   <img src="docs/screenshots/real-1-question.png" width="32%" alt="A timed exam question">
   <img src="docs/screenshots/real-9-results-pass.png" width="32%" alt="Results: passed, ready to merge">
 </p>
@@ -34,6 +34,7 @@ Unit tests check that code is correct. Security scans check that it's safe. cont
 - [Trust model and limits](#trust-model-and-limits)
 - [Development](#development)
 - [Alternative: GitHub Action mode](#alternative-github-action-mode)
+- [License](#license)
 
 ## How it works
 
@@ -294,9 +295,11 @@ Layout:
 - `src/providers/` and `src/tutor/` hold the Claude and DeepTutor integrations.
 - `web/` is the exam UI (React, Tailwind and shadcn/ui; see [DESIGN.md](DESIGN.md)).
 - `deploy/deeptutor/` is the DeepTutor deployment.
-- `docs/` holds the design notes, the spikes and the screenshots.
+- `docs/` holds the design notes, the research spikes (`docs/spikes/`) and the screenshots.
+- `examples/` holds the workflow for Action mode.
+- `skills/` holds an agent skill that helps a developer prepare for the exam without answering it.
 
-Contributions are welcome. Please open an issue before large changes. Changes to `main` go through pull requests and need the **test** workflow to pass.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Changes to `main` go through pull requests and need the **test** workflow to pass. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Alternative: GitHub Action mode
 
@@ -308,7 +311,7 @@ continuous-intelligence tutor --backend deeptutor --deeptutor-workspaces deploy/
 ```
 
 In each repository:
-- **Workflow:** add one like [`.github/workflows/continuous-intelligence.yml`](.github/workflows/continuous-intelligence.yml), with `uses: factory-level/continuous-intelligence@main`.
+- **Workflow:** add one like [`examples/workflows/continuous-intelligence.yml`](examples/workflows/continuous-intelligence.yml), which uses `factory-level/continuous-intelligence@main`.
 - **Secret:** run `gh secret set CI_SECRET < ~/.config/continuous-intelligence/secret`.
 - **Tutor URL:** set the repository variable `CI_TUTOR_URL` (default `http://127.0.0.1:7420`).
 - **Runner:** register a self-hosted runner on the same machine.
@@ -322,3 +325,7 @@ What the record's checks verify:
 - Every assessed concept has evidence: a DeepTutor session link and a hash of your written answers.
 
 Anyone holding `CI_SECRET` can sign records, which is fine for personal accountability. Prefer the App when the check shouldn't depend on a shared secret.
+
+## License
+
+[MIT](LICENSE) © 2026 Calvin Edwards. DeepTutor is a separate project with its own license; this repository only runs its published image.

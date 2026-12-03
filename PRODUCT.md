@@ -46,7 +46,6 @@ Plain, non-technical language in everything the author sees: say "exam", "topics
 ## Evidence on Hand
 
 - Real gate data comes from the live App (`~/.local/share/continuous-intelligence/app/gates`).
-- There is a live test PR: factory-level/hardware-task-totem#1.
 - There are no testimonials, users or metrics, and none should be invented.
 
 ## Product Principles

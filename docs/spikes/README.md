@@ -1,6 +1,6 @@
 # Phase 0 spikes: can DeepTutor carry "known learning" and the exam?
 
-Date: 2026-12-02. DeepTutor: stock `ghcr.io/hkuds/deeptutor:latest` (the running container), LLM provider `claude_code` (sonnet). Spikes 3 and 4 ran on the owner's Claude subscription. These are the go/no-go tests from `concepts_brief.md`, run before any GitHub App work.
+Date: 2026-12-02. DeepTutor: stock `ghcr.io/hkuds/deeptutor:latest` (the running container), LLM provider `claude_code` (sonnet). Spikes 3 and 4 ran on the owner's Claude subscription. These are the go/no-go tests from `docs/designs/github-app-brief.md`, run before any GitHub App work.
 
 | # | Question | Verdict |
 |---|---|---|
@@ -11,7 +11,7 @@ Date: 2026-12-02. DeepTutor: stock `ghcr.io/hkuds/deeptutor:latest` (the running
 
 ## Spikes 1 and 2: DeepTutor as the knowledge ledger
 
-Script: `spikes/deeptutor-ledger.mjs` (no LLM calls).
+Script: `docs/spikes/deeptutor-ledger.mjs` (no LLM calls).
 
 **What works:**
 - `POST /api/question-notebook/entries/upsert` stores an attempt with:
@@ -38,7 +38,7 @@ Script: `spikes/deeptutor-ledger.mjs` (no LLM calls).
 
 ## Spike 3: concept identity
 
-Script: `spikes/concept-stability.mjs`; raw output: `spikes/results/concept-stability.{log,json}`. There were 3 PRs: demo-app (OAuth), billing-service (bcrypt plus SQL), and admin-portal (SSO, which overlaps both). Each was run 3 times per arm.
+Script: `docs/spikes/concept-stability.mjs`; raw output: `docs/spikes/results/concept-stability.{log,json}`. There were 3 PRs: demo-app (OAuth), billing-service (bcrypt plus SQL), and admin-portal (SSO, which overlaps both). Each was run 3 times per arm.
 
 Stability is the average Jaccard similarity between runs. "Reused" counts concept IDs carried over from earlier PRs.
 
@@ -65,7 +65,7 @@ Stability is the average Jaccard similarity between runs. "Reused" counts concep
 
 ## Spike 4: mimic as the exam generator
 
-Script: `spikes/mimic-stability.mjs`; raw output: `spikes/results/mimic-stability.{log,json}`.
+Script: `docs/spikes/mimic-stability.mjs`; raw output: `docs/spikes/results/mimic-stability.{log,json}`.
 
 **Setup:**
 - 10 runs over 3 security-heavy reference exams: OAuth, passwords/SQL injection, and SSO/JWT validation.

@@ -27,8 +27,8 @@ make_fixture() {
   mkdir -p "$d/.github/actions/continuous-intelligence/dist" "$d/.github/workflows" "$d/src"
   cp "$ROOT/action.yml" "$d/.github/actions/continuous-intelligence/"
   cp "$ROOT/dist/index.js" "$d/.github/actions/continuous-intelligence/dist/"
-  sed 's#uses: \./  .*#uses: ./.github/actions/continuous-intelligence#; s#uses: \./$#uses: ./.github/actions/continuous-intelligence#' \
-    "$ROOT/.github/workflows/continuous-intelligence.yml" > "$d/.github/workflows/continuous-intelligence.yml"
+  sed 's#uses: factory-level/continuous-intelligence@main#uses: ./.github/actions/continuous-intelligence#' \
+    "$ROOT/examples/workflows/continuous-intelligence.yml" > "$d/.github/workflows/continuous-intelligence.yml"
   echo '{ "name": "demo-app", "private": true }' > "$d/package.json"
   echo "export const hello = () => 'hi';" > "$d/src/index.ts"
   ( cd "$d"

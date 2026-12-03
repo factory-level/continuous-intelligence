@@ -32,7 +32,7 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); console.l
 const asDiff = (path, file) => `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n` +
   readFileSync(join(ROOT, file), "utf8").split("\n").map((l) => `+${l}`).join("\n") + "\n";
 const OAUTH = asDiff("src/auth/oauth.ts", "test/act/fixtures/demo-app/src/auth/oauth.ts");
-const SSO = asDiff("src/auth/sso.ts", "spikes/fixtures/admin-portal-sso.ts");
+const SSO = asDiff("src/auth/sso.ts", "test/e2e/fixtures/admin-portal/src/auth/sso.ts");
 
 // ---------- processes ----------
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });

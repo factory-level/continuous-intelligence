@@ -1,23 +1,26 @@
 ---
 name: continuous-intelligence
-description: Use when a developer has an open or upcoming pull request that is gated by the continuous-intelligence check (labels learning:light|medium|comprehensive), or asks what they need to learn before merging AI-written code. Identifies the concepts in the branch diff and guides them through the assessment. Never answers the assessment for them.
+description: Use when a developer's pull request is blocked by the continuous-intelligence check ("Take a short exam to merge"), or they ask what they need to understand before merging AI-written code. Explains the ideas the diff depends on and helps them prepare for the exam. Never answers the exam for them.
 ---
 
-# Continuous Intelligence: what do I need to learn before merging?
+# Continuous Intelligence: what do I need to understand before merging?
 
-The skill identifies what needs to be learned. The local app teaches and tests the human. The GitHub Action enforces the result.
+The `continuous-intelligence` check lists the topics this pull request depends on. Its **Details** link opens a lesson and a timed exam. This skill helps the developer understand those topics. The developer takes the exam themselves.
 
 ## Steps
 
-1. Find the PR number and its `learning:*` label (`gh pr view --json number,labels`). If there is no label, ask which level applies.
-2. Run `continuous-intelligence concepts --base main` (add `--json` for structured output). Show the concepts, and for each one explain **why it matters in this diff**, pointing at specific lines.
-3. Check the vault (`$CI_OBSIDIAN_VAULT/ContinuousIntelligence/<concept>.md`). Concepts already marked `demonstrated: true` at the required level or higher are skipped by the assessment.
-4. Tell the developer to run the assessment **themselves, in their own terminal**:
-   `! continuous-intelligence assess --pr <n> --level <level>`
-5. If they fail, run `continuous-intelligence course --pr <n>` and teach from the generated course. Socratic questions are fine; dictating answers is not.
-6. Once they pass, remind them to commit `.continuous-intelligence/records/pr-<n>.json` and push.
+1. Find the PR and its check: `gh pr checks <n>` and `gh pr view <n> --json labels`.
+   - The check's summary lists the topics.
+   - A `learning:light|medium|comprehensive` label sets the depth. With no label, the repo's policy default applies.
+2. For a fuller picture, run `continuous-intelligence concepts --base main` in the repo (`--json` gives structured output). For each topic, explain **why it matters in this diff**, pointing at specific lines.
+3. Teach with the developer, not for them. Socratic questions and worked examples on *other* code are fine.
+   - Point them to the check's **Details** page for the lesson, written from their diff.
+   - Point them to DeepTutor for follow-up questions.
+4. When they're ready, they open the Details link and press **Begin**. The exam is timed, and the server enforces the limit.
+5. If they don't pass, the results page has a lesson on what they missed, then a retake with fresh questions. Go back to step 3 on those topics.
 
 ## Rules
 
-- Never write assessment answers, `--answers` files, or records on the developer's behalf. Never edit a record. The point is human understanding, and the record is signed.
-- Never change code after the assessment without telling them they must reassess. The check binds the record to the assessed commit.
+- Never answer exam questions, draft written answers, or call the App's exam API on the developer's behalf. The point is that *they* understand the code.
+- Never change the repository's `.continuous-intelligence/policy.yml`, labels or ruleset to get around the check, unless the developer explicitly asks for that change for its own sake.
+- If code changes after the exam, a new commit gets a new check. Say so before suggesting edits.

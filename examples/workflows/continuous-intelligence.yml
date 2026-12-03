@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: ./   # in other repos: <owner>/continuous-intelligence@v0
+      - uses: factory-level/continuous-intelligence@main
         with:
           check: tutor
           secret: ${{ secrets.CI_SECRET }}
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: ./
+      - uses: factory-level/continuous-intelligence@main
         with:
           check: assessment
           secret: ${{ secrets.CI_SECRET }}
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: ./
+      - uses: factory-level/continuous-intelligence@main
         with:
           check: evidence
           secret: ${{ secrets.CI_SECRET }}

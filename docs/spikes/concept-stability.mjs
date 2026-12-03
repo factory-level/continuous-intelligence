@@ -1,6 +1,6 @@
 // Spike 3: is concept extraction stable enough to recognize "already known"?
 // Baseline = today's free-form prompt. Registry = closed vocabulary that grows as PRs are processed.
-// Runs on the local `claude` subscription. Usage: node spikes/concept-stability.mjs [runs=3]
+// Runs on the local `claude` subscription. Usage: node docs/spikes/concept-stability.mjs [runs=3]
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 const RUNS = Number(process.argv[2] || 3);
@@ -8,7 +8,7 @@ const asDiff = (path) => `diff --git a/${path} b/${path}\nnew file\n+++ b/${path
 const PRS = [
   { name: "demo-app#7 (OAuth code flow)", diff: asDiff("test/act/fixtures/demo-app/src/auth/oauth.ts") },
   { name: "billing-service#3 (accounts, bcrypt, SQL)", diff: asDiff("test/e2e/fixtures/billing-service/src/db/accounts.ts") },
-  { name: "admin-portal#12 (SSO: OAuth+PKCE, SQL, session cookies)", diff: asDiff("spikes/fixtures/admin-portal-sso.ts") },
+  { name: "admin-portal#12 (SSO: OAuth+PKCE, SQL, session cookies)", diff: asDiff("test/e2e/fixtures/admin-portal/src/auth/sso.ts") },
 ];
 const SEED = [
   ["oauth2", "OAuth 2.0 authorization code flow"], ["jwt", "JSON Web Tokens"], ["pkce", "Proof Key for Code Exchange"],
@@ -48,6 +48,6 @@ for (const p of PRS) {
   report.registry.push({ pr: p.name, runs: ids, stability: +stability(ids).toFixed(2), reusedFromRegistry: reused, newProposed: runs.map((r) => r.filter((c) => c.isNew).map((c) => c.id)) });
 }
 report.registryFinal = registry.map(([id]) => id);
-writeFileSync("spikes/results/concept-stability.json", JSON.stringify(report, null, 2));
+writeFileSync("docs/spikes/results/concept-stability.json", JSON.stringify(report, null, 2));
 for (const k of ["baseline", "registry"]) { console.log(`\n== ${k}`); for (const r of report[k]) console.log(`${r.stability}  ${r.pr}\n   ${r.runs.map((x) => x.join(",")).join("\n   ")}${r.reusedFromRegistry ? `\n   reused: ${r.reusedFromRegistry.join(",")}` : ""}`); }
 console.log("\nregistry final:", report.registryFinal.join(", "));

@@ -1,7 +1,7 @@
 // Spike 4: is DeepTutor mimic mode stable enough to be the exam generator?
 // N runs over 3 security-heavy reference exams (2 choice + 1 written + 1 coding/debug each), concurrency 2,
 // in a hidden "ci: exam-forge" workspace. Checks: completion, refusals, count and type fidelity, valid answer keys, time.
-// Usage: node spikes/mimic-stability.mjs [runs=10]
+// Usage: node docs/spikes/mimic-stability.mjs [runs=10]
 import { mkdirSync, writeFileSync, chmodSync } from "node:fs";
 const API = "http://127.0.0.1:8001", HOST_WS = "deploy/deeptutor/data/user/workspace/ci", RUNS = Number(process.argv[2] || 10);
 const PAPERS = {
@@ -57,5 +57,5 @@ const refusal = /safeguard|usage policy|violate|refus/i;
 const summary = { runs: RUNS, completed: rows.filter((r) => r.ok).length, refusals: rows.filter((r) => refusal.test(r.error)).length,
   countMatch: rows.filter((r) => r.countMatch).length, typesMatch: rows.filter((r) => r.typesMatch).length, choiceKeysValid: rows.filter((r) => r.choiceKeysValid).length,
   medianSecs: rows.map((r) => r.secs).sort((a, b) => a - b)[Math.floor(rows.length / 2)], workspace: ws };
-writeFileSync("spikes/results/mimic-stability.json", JSON.stringify({ summary, rows, sample: results.find((r) => r.ok)?.qa }, null, 2));
+writeFileSync("docs/spikes/results/mimic-stability.json", JSON.stringify({ summary, rows, sample: results.find((r) => r.ok)?.qa }, null, 2));
 console.log(JSON.stringify(summary, null, 2));

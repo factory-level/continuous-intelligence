@@ -126,7 +126,7 @@ When a PR is opened or updated:
 - Phase 3: two repos and the ruleset.
 - Migration: install the App, require its pinned check, remove "Human assessment" and "Knowledge evidence", then delete the workflow, `CI_SECRET` and the runner. Add a kill switch so a sleeping laptop doesn't block every merge.
 
-**Phase 0 results (2026-12-02, see `docs/spikes.md`):** all four spikes passed. Spike 3 passes only with a concept registry.
+**Phase 0 results (2026-12-02, see `docs/spikes/README.md`):** all four spikes passed. Spike 3 passes only with a concept registry.
 
 **Decided after the spikes:**
 8. **Commitment device.** Personal mode isn't tamper-proof against the owner, and the exam is open book. GitHub sign-in is not required in personal mode.

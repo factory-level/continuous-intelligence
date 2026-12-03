@@ -4,3 +4,6 @@ node_modules/
 .playwright-mcp/
 deploy/deeptutor/data/
 web/node_modules/
+dist/*
+!dist/index.js
+test/e2e/results/

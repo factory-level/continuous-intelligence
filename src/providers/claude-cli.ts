@@ -10,7 +10,7 @@ import type { Concept, DiffInput, Grade, Lesson, Provider, Question } from "./ty
 const MAX_DIFF_CHARS = 60_000;
 const bin = () => process.env.CI_CLAUDE_BIN || "claude";
 
-function runClaude(prompt: string, schema: object): Promise<unknown> {
+export function runClaude(prompt: string, schema: object): Promise<unknown> {
   const args = ["-p", "--output-format", "json", "--json-schema", JSON.stringify(schema),
     "--tools", "", "--strict-mcp-config", "--no-session-persistence"];
   if (process.env.CI_CLAUDE_MODEL) args.push("--model", process.env.CI_CLAUDE_MODEL);
@@ -36,7 +36,7 @@ function runClaude(prompt: string, schema: object): Promise<unknown> {
   });
 }
 
-const clip = (diff: string) => (diff.length > MAX_DIFF_CHARS ? diff.slice(0, MAX_DIFF_CHARS) + "\n[diff truncated]" : diff);
+export const clip = (diff: string) => (diff.length > MAX_DIFF_CHARS ? diff.slice(0, MAX_DIFF_CHARS) + "\n[diff truncated]" : diff);
 
 const conceptSchema = {
   type: "object", required: ["concepts"],

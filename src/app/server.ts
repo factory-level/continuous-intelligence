@@ -1,0 +1,422 @@
+/**
+ * The continuous-intelligence GitHub App server.
+ *
+ * GitHub ─webhook─► /webhook ─► gate per (repo, PR, head commit) ─► one required check run
+ *   check Details link ─► /g/<id>: Course (DeepTutor lesson) and Exam (DeepTutor mimic exam)
+ *   pass ─► ledger.recordPass (DeepTutor learner workspace) ─► check run success ─► PR mergeable
+ *
+ * Personal mode: the gate is a commitment device for the App's owner, not a security boundary.
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { evaluate as scoreAttempt, gradeAll } from "../core/assessment.js";
+import { LEVEL_SPECS, levelFromLabels, rank, type AssessedLevel } from "../core/levels.js";
+import { DEFAULT_POLICY, POLICY_FILE, parsePolicy, type Policy } from "../core/policy.js";
+import type { Concept, Provider } from "../providers/types.js";
+import { renderMarkdown } from "../tutor/ui.js";
+import type { ExamService } from "./exam.js";
+import { verifyWebhook, type CheckRunInput, type GitHubApp } from "./github.js";
+import type { Ledger } from "./ledger.js";
+import { ConceptRegistry, type ConceptExtractor } from "./registry.js";
+import { GateStore, assessedLevel, type Gate } from "./store.js";
+import { renderGatePage, renderHome } from "./ui.js";
+
+export interface AppOptions {
+  github: GitHubApp;
+  appId: string;
+  webhookSecret: string;
+  /** Base URL for check Details links, e.g. http://127.0.0.1:7430. */
+  publicUrl: string;
+  /** Holds gates/ and registry.json. */
+  home: string;
+  /** Personal mode: only this GitHub login's PRs are gated; others get a neutral check. */
+  owner?: string;
+  checkName?: string;
+  extractor: ConceptExtractor;
+  ledger: Ledger;
+  exams: ExamService;
+  /** Lessons, remedial lessons and written-answer grading for one gate (DeepTutor or offline). */
+  providerFor: (g: Gate, save: () => void) => Provider;
+  /** Max concurrent LLM-heavy jobs (extraction, lessons, exams, grading). */
+  concurrency?: number;
+  log?: (m: string) => void;
+}
+
+export const CHECK_NAME = "continuous-intelligence";
+const MAX_BODY = 10 * 1024 * 1024;
+const PR_ACTIONS = new Set(["opened", "reopened", "synchronize", "labeled", "unlabeled", "ready_for_review", "edited"]);
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => { size += c.length; if (size > MAX_BODY) { reject(new Error("body too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+const send = (res: ServerResponse, code: number, body: string, type = "application/json") => {
+  res.writeHead(code, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  res.end(body);
+};
+const json = (res: ServerResponse, code: number, v: unknown) => send(res, code, JSON.stringify(v));
+
+const isLocal = (url: string) => { try { return /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(new URL(url).hostname); } catch { return false; } };
+const pct = (n?: number) => `${Math.round((n ?? 0) * 100)}%`;
+
+/** A tiny semaphore so a burst of webhooks can't fan out unbounded subscription calls. */
+function limiter(n: number) {
+  let active = 0; const waiting: Array<() => void> = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= n) await new Promise<void>((r) => waiting.push(r));
+    active++;
+    try { return await fn(); } finally { active--; waiting.shift()?.(); }
+  };
+}
+
+/** What the browser sees: never answer keys or rubrics. */
+export function publicView(g: Gate, o: { publicUrl: string; learnerLink?: string }) {
+  const open = g.exam.attempts.at(-1);
+  const current = open && !open.graded ? open : undefined;
+  const conceptById = new Map(g.concepts.map((c) => [c.id, c]));
+  return {
+    id: g.id, repo: g.repo, pr: g.pr, title: g.title, author: g.author, headSha: g.headSha, status: g.status, reason: g.reason, error: g.error,
+    level: g.level, levelReason: g.levelReason, levelDescription: g.level === "exempt" ? "" : LEVEL_SPECS[g.level].description,
+    passMark: g.level === "exempt" ? 0 : LEVEL_SPECS[g.level].passMark, localhost: isLocal(o.publicUrl), learnerLink: o.learnerLink,
+    concepts: g.concepts.map((c) => {
+      const k = g.known.find((s) => s.conceptId === c.id);
+      const passedHere = g.status === "passed" && g.owed.includes(c.id);
+      return { id: c.id, title: c.title, summary: c.summary, isNew: c.isNew, owed: g.owed.includes(c.id) && !passedHere, passedHere, required: (g.required ?? []).includes(c.id),
+        known: (k?.known ?? false) && !passedHere, knownLevel: k?.level, passedAt: k?.passedAt, where: k?.where, refresher: k?.refresher ?? false, lapsed: k?.lapsed ?? false };
+    }),
+    course: { status: g.course.status, error: g.course.error,
+      lessons: g.course.lessons.map((l) => ({ title: l.title, html: renderMarkdown(l.markdown.replace(/^\s*#{1,2} [^\n]*\n+/, "")) })) },
+    deeptutor: g.dt?.link,
+    exam: {
+      status: g.exam.status, activity: g.exam.activity, error: g.exam.error, practice: !!g.exam.practice,
+      open: current ? { n: current.n, source: current.source, questions: current.questions.map(({ id, conceptId, kind, prompt, choices }) =>
+        ({ id, conceptId, conceptTitle: conceptById.get(conceptId)?.title ?? conceptId, kind, promptHtml: renderMarkdown(prompt), choices })) } : null,
+      history: g.exam.attempts.filter((a) => a.graded).map((a) => ({ n: a.n, score: a.score, passed: a.passed, source: a.source,
+        shortConcepts: a.shortConcepts, remedialHtml: a.remedial ? renderMarkdown(a.remedial) : undefined,
+        results: a.graded!.map((r) => ({ promptHtml: renderMarkdown(r.question.prompt), kind: r.question.kind, answer: r.answer, score: r.score, feedback: r.feedback })) })),
+    },
+  };
+}
+
+export function createApp(o: AppOptions) {
+  const log = o.log ?? ((m: string) => console.log(`[app] ${m}`));
+  const checkName = o.checkName ?? CHECK_NAME;
+  const store = new GateStore(join(o.home, "gates"));
+  const registry = new ConceptRegistry(join(o.home, "registry.json"));
+  const heavy = limiter(o.concurrency ?? 2);
+  const seen = new Set<string>();
+  const pending = new Set<Promise<unknown>>();
+  const queues = new Map<string, Promise<unknown>>();
+  const providers = new Map<string, Provider>();
+  const prov = (g: Gate) => { let p = providers.get(g.id); if (!p) { p = o.providerFor(g, () => store.save(g)); providers.set(g.id, p); } return p; };
+  const gh = (g: Pick<Gate, "installationId">) => o.github.forInstallation(g.installationId);
+  const link = (g: Gate) => `${o.publicUrl.replace(/\/+$/, "")}/g/${g.id}`;
+
+  /** Runs jobs for one PR strictly in order; tracks them so tests can wait for quiet. */
+  function enqueue(key: string, job: () => Promise<void>) {
+    const prev = queues.get(key) ?? Promise.resolve();
+    const next = prev.then(job).catch((e) => log(`${key}: ${(e as Error).stack ?? e}`));
+    queues.set(key, next);
+    pending.add(next); void next.finally(() => pending.delete(next));
+  }
+  function background(job: () => Promise<void>) {
+    const p = job().catch((e) => log(`background: ${(e as Error).stack ?? e}`));
+    pending.add(p); void p.finally(() => pending.delete(p));
+  }
+  async function idle() { while (pending.size) await Promise.allSettled([...pending]); }
+
+  // ---------- check run ----------
+  function checkUpdate(g: Gate): Partial<CheckRunInput> {
+    const owed = g.concepts.filter((c) => g.owed.includes(c.id));
+    const known = g.concepts.filter((c) => (g.required ?? []).includes(c.id) && !g.owed.includes(c.id));
+    const row = (c: Concept) => {
+      const k = g.known.find((s) => s.conceptId === c.id);
+      const status = !(g.required ?? []).includes(c.id) ? `not required at ${g.level} (beyond its ${LEVEL_SPECS[assessedLevel(g)].maxConcepts} key concepts)`
+        : g.status === "passed" && g.owed.includes(c.id) ? `passed in this PR (${g.passedLevel ?? g.level})`
+        : g.owed.includes(c.id) ? (k?.lapsed ? "owed (lapsed in practice)" : "owed") : k?.known
+        ? `known: ${k.level}, proven in ${k.where}${k.refresher ? " · refresher due" : ""}` : "passed in this PR";
+      return `| ${c.title} (\`${c.id}\`) | ${status} |`;
+    };
+    const table = g.concepts.length ? `| Concept | Status |\n|---|---|\n${g.concepts.map(row).join("\n")}\n` : "";
+    const warn = isLocal(o.publicUrl) ? `\n> ⚠️ These links point to \`${new URL(o.publicUrl).host}\`. They only open on the machine running continuous-intelligence.\n` : "";
+    const links = `\n**[Open the course and exam](${link(g)})** · you can take the exam without the course.\n${warn}`;
+    const level = `Level: **${g.level}** (${g.levelReason}).`;
+    const done = (conclusion: CheckRunInput["conclusion"], title: string, summary: string): Partial<CheckRunInput> =>
+      ({ status: "completed", conclusion, details_url: link(g), output: { title: title.slice(0, 250), summary } ,
+        actions: [{ label: "Re-evaluate", identifier: "reevaluate", description: "Check again what you already know" }] });
+    switch (g.status) {
+      case "analyzing": return { status: "in_progress", details_url: link(g), output: { title: "Checking what this PR asks you to understand", summary: `${level}${links}` } };
+      case "owed": return done("action_required", `Learn ${owed.length} concept${owed.length === 1 ? "" : "s"} to merge: ${owed.map((c) => c.title).join(", ")}`,
+        `${level} Pass mark ${pct(LEVEL_SPECS[assessedLevel(g)].passMark)}.\n\n${table}${links}`);
+      case "passed": { const a = g.exam.attempts.filter((x) => x.passed).at(-1);
+        return done("success", `Passed the ${g.level} exam${a ? ` (${pct(a.score)})` : ""}`, `${level}\n\n${table}${links}`); }
+      case "satisfied": return done("success", `Already known: ${known.length} concept${known.length === 1 ? "" : "s"}${g.known.some((k) => k.refresher) ? " (refresher available)" : ""}`,
+        `${level} Every concept this PR depends on is already proven, so no exam is required. Practice is optional.\n\n${table}${links}`);
+      case "not_applicable": return done("neutral", g.reason ?? "Not gated", `${g.reason ?? ""}`);
+      case "error": return done("action_required", "The tutor hit an error", `${g.error ?? ""}\n\nUse **Re-evaluate** to try again.${links}`);
+      default: return {};
+    }
+  }
+  async function pushCheck(g: Gate) {
+    if (g.status === "superseded") return;
+    const upd = checkUpdate(g);
+    try {
+      if (!g.checkRunId) { g.checkRunId = await gh(g).createCheckRun(g.repo, { name: checkName, head_sha: g.headSha, external_id: g.id, status: "in_progress", ...upd } as CheckRunInput); store.save(g); }
+      else await gh(g).updateCheckRun(g.repo, g.checkRunId, upd);
+    } catch (e) { log(`${g.repo}#${g.pr} check update failed: ${(e as Error).message}`); }
+  }
+
+  // ---------- analysis ----------
+  function resolveLevel(labels: string[], policy: Policy): { level: Gate["level"]; reason: string; exempt: boolean } {
+    const fromLabels = levelFromLabels(labels);
+    const fallback = policy.defaultLevel && policy.defaultLevel !== "exempt" ? policy.defaultLevel : "medium";
+    if (fromLabels === "exempt") {
+      return policy.allowExempt ? { level: "exempt", reason: "label learning:exempt, allowed by the base branch policy", exempt: true }
+        : { level: fallback, reason: `learning:exempt is not allowed by the base branch policy, so the default (${fallback}) applies`, exempt: false };
+    }
+    if (fromLabels) return { level: fromLabels, reason: `label learning:${fromLabels}`, exempt: false };
+    return { level: fallback, reason: policy.defaultLevel ? "base branch policy default" : "default level", exempt: false };
+  }
+
+  async function analyze(g: Gate) {
+    try {
+      g.status = "analyzing"; g.error = undefined; store.save(g); await pushCheck(g);
+      const client = gh(g);
+      // Policy comes from the BASE branch, so a PR can't exempt itself.
+      const policyText = await client.content(g.repo, POLICY_FILE, g.baseSha);
+      g.policy = policyText ? parsePolicy(policyText) : { ...DEFAULT_POLICY, minExplanationChars: {} };
+      const lv = resolveLevel(g.labels, g.policy);
+      g.level = lv.level; g.levelReason = lv.reason;
+      if (lv.exempt) return finish(g, "not_applicable", "Exempt: learning:exempt is allowed by this repository's policy.");
+      if (!g.diff) {
+        g.diff = await client.diff(g.repo, g.pr);
+        g.files = [...g.diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
+      }
+      if (!g.concepts.length) g.concepts = await extractCached(g);
+      if (!g.concepts.length) throw new Error("no concepts were extracted from the diff");
+      await reckon(g);
+    } catch (e) {
+      g.status = "error"; g.error = (e as Error).message; store.save(g); log(`${g.repo}#${g.pr} error: ${g.error}`);
+      await pushCheck(g);
+    }
+  }
+
+  /** Identical diffs map to identical concepts (same code, same ideas), so extraction is cached by diff hash. */
+  async function extractCached(g: Gate) {
+    const file = join(o.home, "extractions", `${createHash("sha256").update(g.diff).digest("hex")}.json`);
+    if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as Gate["concepts"];
+    const concepts = await heavy(() => o.extractor.extract(g.diff, g.files, registry, `${g.repo}#${g.pr}`));
+    mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(concepts, null, 2));
+    return concepts;
+  }
+
+  /** Looks up what the author already knows and decides owed vs satisfied. Cheap: no LLM calls. */
+  async function reckon(g: Gate) {
+    const level = assessedLevel(g);
+    const status = await o.ledger.lookup(g.author, g.concepts.map((c) => c.id), level);
+    g.known = [...status.values()];
+    if (g.status === "passed" && rank(g.level) <= rank(g.passedLevel ?? "light")) {
+      store.save(g); return pushCheck(g);
+    }
+    // The level's key concepts depend only on the code (top N by importance), so the same diff always
+    // demands the same things. Of those, the ones not yet proven are owed.
+    g.required = g.concepts.slice(0, LEVEL_SPECS[level].maxConcepts).map((c) => c.id);
+    g.owed = g.required.filter((id) => !status.get(id)?.known);
+    const open = g.exam.attempts.at(-1);
+    if (open && !open.graded && !g.exam.practice && open.questions.some((q) => !g.owed.includes(q.conceptId))) {
+      g.exam.attempts.pop(); g.exam.status = "none"; // the open exam covered concepts that are no longer owed
+    }
+    await finish(g, g.owed.length ? "owed" : "satisfied");
+  }
+
+  function finish(g: Gate, status: Gate["status"], reason?: string) {
+    g.status = status; g.reason = reason; store.save(g);
+    log(`${g.repo}#${g.pr} @${g.headSha.slice(0, 7)} → ${status}${g.owed.length ? ` (owed: ${g.owed.join(", ")})` : ""}`);
+    return pushCheck(g);
+  }
+
+  // ---------- webhook ----------
+  async function syncPull(installationId: number, repo: string, n: number, opts: { reanalyze?: boolean } = {}) {
+    const client = o.github.forInstallation(installationId);
+    const pull = await client.pull(repo, n);
+    if (pull.state !== "open") return;
+    for (const old of store.forPr(repo, n)) {
+      if (old.headSha !== pull.headSha && old.status !== "superseded") { old.status = "superseded"; old.reason = `superseded by ${pull.headSha.slice(0, 7)}`; store.save(old); }
+    }
+    let g = store.find(repo, n, pull.headSha);
+    const now = new Date().toISOString();
+    if (!g) {
+      g = { id: GateStore.newId(), repo, installationId, pr: n, title: pull.title, author: pull.author, headSha: pull.headSha, headRef: pull.headRef,
+        baseSha: pull.baseSha, labels: pull.labels, level: "medium", levelReason: "", policy: { ...DEFAULT_POLICY, minExplanationChars: {} }, diff: "", files: [],
+        status: "analyzing", concepts: [], known: [], required: [], owed: [], course: { status: "none", lessons: [] }, exam: { status: "none", attempts: [] }, createdAt: now, updatedAt: now };
+      store.save(g);
+      if (pull.authorType === "Bot") return finish(g, "not_applicable", `Bot PRs are not gated (author: ${pull.author}).`);
+      if (o.owner && pull.author.toLowerCase() !== o.owner.toLowerCase()) {
+        return finish(g, "not_applicable", `Personal mode: only @${o.owner}'s pull requests are gated. This one is by @${pull.author}.`);
+      }
+      return analyze(g);
+    }
+    g.title = pull.title; g.labels = pull.labels; g.baseSha = pull.baseSha;
+    if (g.status === "not_applicable" && g.reason?.startsWith("Exempt")) return analyze(g);
+    if (opts.reanalyze || g.status === "error" || g.status === "analyzing") return analyze(g);
+    if (g.status === "not_applicable") return;
+    const before = g.level;
+    const lv = resolveLevel(g.labels, g.policy);
+    g.level = lv.level; g.levelReason = lv.reason;
+    if (lv.exempt) return finish(g, "not_applicable", "Exempt: learning:exempt is allowed by this repository's policy.");
+    if (before !== g.level && g.exam.attempts.at(-1) && !g.exam.attempts.at(-1)!.graded) { g.exam.attempts.pop(); g.exam.status = "none"; }
+    await reckon(g);
+  }
+
+  function onWebhook(event: string, p: any) {
+    const repo: string | undefined = p.repository?.full_name;
+    const inst: number | undefined = p.installation?.id;
+    if (!repo || !inst) return;
+    if (event === "pull_request" && PR_ACTIONS.has(p.action)) {
+      enqueue(`${repo}#${p.number}`, () => syncPull(inst, repo, p.number));
+    } else if (event === "check_run" && String(p.check_run?.app?.id) === String(o.appId) && (p.action === "rerequested" || (p.action === "requested_action" && p.requested_action?.identifier === "reevaluate"))) {
+      const g = store.get(p.check_run.external_id) ?? store.all().find((x) => x.checkRunId === p.check_run.id);
+      if (g) enqueue(`${g.repo}#${g.pr}`, () => syncPull(inst, repo, g.pr, { reanalyze: g.status === "error" }));
+    }
+  }
+
+  // ---------- course ----------
+  function startCourse(g: Gate) {
+    if (g.course.status === "generating" || g.course.status === "ready") return;
+    g.course = { status: "generating", lessons: [] }; store.save(g);
+    background(async () => {
+      try {
+        const focus = g.owed.length ? g.concepts.filter((c) => g.owed.includes(c.id)) : g.concepts;
+        g.course.lessons = await heavy(() => prov(g).generateCoursework(focus, assessedLevel(g), { diff: g.diff, files: g.files }));
+        g.course.status = "ready";
+      } catch (e) { g.course.status = "error"; g.course.error = (e as Error).message; }
+      store.save(g);
+    });
+  }
+
+  // ---------- exam ----------
+  function examConcepts(g: Gate): Concept[] {
+    if (!g.exam.practice) return g.concepts.filter((c) => g.owed.includes(c.id));
+    const req = g.concepts.filter((c) => (g.required ?? []).includes(c.id));
+    const refresh = req.filter((c) => g.known.find((k) => k.conceptId === c.id)?.refresher);
+    return refresh.length ? refresh : req;
+  }
+
+  async function makeAttempt(g: Gate) {
+    const exclude = g.exam.attempts.flatMap((a) => a.questions.map((q) => q.prompt));
+    g.exam.status = "generating"; g.exam.activity = "Writing your exam from the diff"; store.save(g);
+    const exam = await heavy(() => o.exams.generate(examConcepts(g), assessedLevel(g), { diff: g.diff, files: g.files }, exclude));
+    g.exam.attempts.push({ n: g.exam.attempts.length + 1, questions: exam.questions, source: exam.source, note: exam.note });
+    g.exam.status = "ready"; g.exam.activity = undefined; store.save(g);
+  }
+
+  function startExam(g: Gate): string | undefined {
+    if (!["owed", "satisfied", "passed"].includes(g.status)) return `this check is ${g.status}`;
+    if (g.exam.status === "generating" || g.exam.status === "grading") return undefined;
+    const open = g.exam.attempts.at(-1);
+    if (open && !open.graded) return undefined;
+    g.exam.practice = g.status !== "owed";
+    background(async () => {
+      try { await makeAttempt(g); } catch (e) { g.exam.status = "error"; g.exam.error = (e as Error).message; g.exam.activity = undefined; store.save(g); }
+    });
+    return undefined;
+  }
+
+  async function grade(g: Gate, answers: Record<string, unknown>) {
+    const attempt = g.exam.attempts.at(-1)!;
+    const level = assessedLevel(g);
+    const ctx = { repo: g.repo, pr: g.pr, headSha: g.headSha };
+    try {
+      g.exam.activity = "Grading your answers"; store.save(g);
+      const graded = await heavy(() => gradeAll(prov(g), attempt.questions, answers));
+      const covered = examConcepts(g);
+      const out = scoreAttempt(level, g.policy, covered, graded);
+      Object.assign(attempt, { graded, score: out.score, passed: out.passed, shortConcepts: out.shortConcepts });
+      store.save(g);
+      await o.ledger.recordAnswers(g.author, ctx, attempt.n, graded, level).catch((e) => log(`could not record answers: ${(e as Error).message}`));
+      if (out.passed) {
+        // The pass must reach the ledger: it is what makes later PRs skip these concepts.
+        await o.ledger.recordPass(g.author, ctx, covered, level, out.score);
+        g.exam.status = "ready"; g.exam.activity = undefined;
+        if (!g.exam.practice) { g.passedLevel = level; g.known = [...(await o.ledger.lookup(g.author, g.concepts.map((c) => c.id), level)).values()]; await finish(g, "passed"); }
+        else { g.known = [...(await o.ledger.lookup(g.author, g.concepts.map((c) => c.id), level)).values()]; store.save(g); }
+        return;
+      }
+      g.exam.activity = "Writing a lesson on what you missed"; store.save(g);
+      attempt.remedial = await heavy(() => prov(g).generateCourse(covered, out.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback }))));
+      store.save(g);
+      g.exam.activity = "Preparing fresh questions for your retake";
+      await makeAttempt(g);
+    } catch (e) {
+      g.exam.status = "error"; g.exam.error = (e as Error).message; g.exam.activity = undefined; store.save(g);
+      log(`${g.repo}#${g.pr} exam error: ${g.exam.error}`);
+    }
+  }
+
+  // ---------- restart recovery ----------
+  for (const g of store.all()) {
+    if (g.course.status === "generating") { g.course.status = "none"; store.save(g); }
+    if (g.exam.status === "generating") { g.exam.status = "none"; g.exam.activity = undefined; store.save(g); }
+    if (g.exam.status === "grading") { const a = g.exam.attempts.at(-1); if (a) { delete a.graded; } g.exam.status = "ready"; g.exam.activity = undefined; store.save(g); }
+    if (g.status === "analyzing") enqueue(`${g.repo}#${g.pr}`, () => analyze(g));
+  }
+
+  // ---------- HTTP ----------
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? "/", "http://app");
+    const path = url.pathname;
+    if (path === "/favicon.ico") { res.writeHead(204); return res.end(); }
+    if (req.method === "GET" && path === "/healthz") return json(res, 200, { ok: true, ledger: o.ledger.name, exams: o.exams.name, extractor: o.extractor.name });
+    if (req.method === "GET" && path === "/") return send(res, 200, renderHome(), "text/html");
+
+    if (req.method === "POST" && path === "/webhook") {
+      const body = await readBody(req);
+      if (!verifyWebhook(o.webhookSecret, body, req.headers["x-hub-signature-256"] as string | undefined)) return json(res, 401, { error: "bad signature" });
+      const delivery = String(req.headers["x-github-delivery"] ?? "");
+      if (delivery && seen.has(delivery)) return json(res, 200, { duplicate: true });
+      if (delivery) seen.add(delivery);
+      let payload: unknown;
+      try { payload = JSON.parse(body); } catch { return json(res, 400, { error: "invalid JSON" }); }
+      onWebhook(String(req.headers["x-github-event"] ?? ""), payload);
+      return json(res, 202, { accepted: true }); // GitHub wants an answer within 10s; the work is queued.
+    }
+
+    const m = /^\/(api\/)?g\/([0-9a-f]{24})(?:\/(course|exam|submit))?$/.exec(path);
+    if (m) {
+      const g = store.get(m[2]);
+      if (!g) return m[1] ? json(res, 404, { error: "unknown check" }) : send(res, 404, renderHome("Unknown or expired link."), "text/html");
+      if (req.method === "GET" && !m[1] && !m[3]) return send(res, 200, renderGatePage(g.id), "text/html");
+      if (req.method === "GET" && m[1] && !m[3]) {
+        return json(res, 200, publicView(g, { publicUrl: o.publicUrl, learnerLink: await o.ledger.link?.(g.author).catch(() => undefined) }));
+      }
+      if (req.method === "POST" && m[1] && m[3] === "course") { startCourse(g); return json(res, 202, { status: g.course.status }); }
+      if (req.method === "POST" && m[1] && m[3] === "exam") {
+        const err = startExam(g);
+        return err ? json(res, 409, { error: err }) : json(res, 202, { status: g.exam.status });
+      }
+      if (req.method === "POST" && m[1] && m[3] === "submit") {
+        let body: { attempt?: number; answers?: Record<string, unknown> };
+        try { body = JSON.parse(await readBody(req)); } catch { return json(res, 400, { error: "invalid JSON" }); }
+        const open = g.exam.attempts.at(-1);
+        if (g.status === "superseded") return json(res, 409, { error: "a newer commit was pushed; open the latest check" });
+        if (g.exam.status !== "ready" || !open || open.graded) return json(res, 409, { error: `exam is ${g.exam.status}` });
+        if (body.attempt !== open.n) return json(res, 409, { error: `attempt ${body.attempt} is not the open attempt (${open.n})` });
+        g.exam.status = "grading"; store.save(g);
+        background(() => grade(g, body.answers ?? {}));
+        return json(res, 202, { status: "grading" });
+      }
+    }
+    return json(res, 404, { error: "not found" });
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e) => { log(`request error: ${(e as Error).message}`); if (!res.headersSent) json(res, 500, { error: "internal error" }); });
+  });
+  return { server, store, registry, idle };
+}

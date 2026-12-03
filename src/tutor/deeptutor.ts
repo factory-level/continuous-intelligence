@@ -2,7 +2,7 @@
  * Minimal client for an unmodified DeepTutor (HKUDS/DeepTutor) server.
  * DeepTutor runs its LLM on your Claude subscription via its built-in `claude_code` provider.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 export interface QaPair {
@@ -34,6 +34,17 @@ export interface NotebookEntry {
   is_correct: boolean;
   options?: Record<string, string>;
   explanation?: string;
+}
+
+export interface PracticeState {
+  entry_id: number; is_mistake: number | boolean; due_at: number | null; interval_days: number; streak?: number;
+  lapses?: number; review_count: number; last_review_at?: number | null; version: number;
+}
+
+export interface NotebookItem {
+  id: number; question_id: string; question: string; knowledge_point_id: string; material_id: string; material_title: string;
+  difficulty: string; is_correct: boolean; result: string; origin_ref: string; created_at: number; updated_at: number;
+  practice?: PracticeState | null;
 }
 
 export interface DeepTutorOptions {
@@ -80,32 +91,59 @@ export class DeepTutor {
   }
 
   /** One DeepTutor workspace per repository: its own sessions, question notebook and history. */
-  async ensureWorkspace(repo: string): Promise<string> {
-    const cached = this.wsCache.get(repo);
+  ensureWorkspace(repo: string): Promise<string> {
+    return this.ensureNamedWorkspace(`ci: ${repo}`, repo.replace(/[^\w.-]+/g, "__"),
+      `Learning workspace for pull requests in ${repo}. The learner must understand the code they merge.`);
+  }
+
+  /** Finds or registers a workspace by display name; its folder lives under <workspaces>/ci/<slug>. */
+  async ensureNamedWorkspace(name: string, slug: string, instructions: string): Promise<string> {
+    const cached = this.wsCache.get(name);
     if (cached) return cached;
-    const name = `ci: ${repo}`;
     const list = await this.api<{ workspaces: Array<{ workspace_id: string; display_name: string; archived?: boolean }> }>("/api/settings/workspace/registrations");
     let id = list.workspaces.find((w) => w.display_name === name && !w.archived)?.workspace_id;
     if (!id) {
-      const slug = repo.replace(/[^\w.-]+/g, "__");
       const hostDir = join(this.o.workspaceHostDir, "ci", slug);
-      if (!existsSync(hostDir)) mkdirSync(hostDir, { recursive: true });
+      if (!existsSync(hostDir)) mkdirSync(hostDir, { recursive: true, mode: 0o777 });
+      try { chmodSync(hostDir, 0o777); } catch { /* best effort: the container user must be able to write */ }
       const res = await this.api<{ workspace: { workspace_id: string } }>("/api/settings/workspace/registrations", {
-        method: "POST",
-        body: JSON.stringify({ name, path: `${this.o.workspaceContainerDir ?? "/workspace"}/ci/${slug}`,
-          instructions: `Learning workspace for pull requests in ${repo}. The learner must understand the code they merge.` }),
+        method: "POST", body: JSON.stringify({ name, path: `${this.containerRoot()}/ci/${slug}`, instructions }),
       });
       id = res.workspace.workspace_id;
     }
-    this.wsCache.set(repo, id);
+    this.wsCache.set(name, id);
     return id;
+  }
+
+  containerRoot() { return this.o.workspaceContainerDir ?? "/workspace"; }
+
+  /** Question-bank upsert (no chat session needed with origin_type "external_import"). */
+  upsertEntry(workspace: string, entry: Record<string, unknown>): Promise<NotebookItem> {
+    return this.api<NotebookItem>("/api/question-notebook/entries/upsert", { method: "POST", ws: workspace, body: JSON.stringify(entry) });
+  }
+
+  async listEntries(workspace: string, query: Record<string, string>): Promise<NotebookItem[]> {
+    const q = new URLSearchParams({ limit: "200", ...query });
+    return (await this.api<{ items: NotebookItem[] }>(`/api/question-notebook/entries?${q}`, { ws: workspace })).items;
+  }
+
+  /** A spaced-repetition review (SM-2 in DeepTutor's Practice). self_report skips answer checking. */
+  practiceReview(workspace: string, entryId: number, version: number, rating: "again" | "hard" | "good" | "easy", requestId: string) {
+    return this.api<PracticeState>(`/api/question-notebook/practice/questions/${entryId}/review`, { method: "POST", ws: workspace,
+      body: JSON.stringify({ answer: "", self_report: true, request_id: requestId, version, rating }) });
+  }
+
+  /** Hard-deletes a session (e.g. an exam-generation chat that holds answer keys): DeepTutor purges only from its recycle bin. */
+  async purgeSession(workspace: string, sessionId: string) {
+    await this.api(`/api/sessions/${sessionId}`, { method: "DELETE", ws: workspace }).catch(() => undefined);
+    await this.api(`/api/sessions/${sessionId}/purge`, { method: "DELETE", ws: workspace });
   }
 
   /**
    * Runs one unified turn (protocol 2.0) and waits for it to finish. Retries turns that Claude's
    * safety classifier rejects. Those are intermittent false positives on security-heavy code reviews.
    */
-  async runTurn(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object }): Promise<TurnResult> {
+  async runTurn(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object; onSession?: (id: string) => void }): Promise<TurnResult> {
     for (let attempt = 1; ; attempt++) {
       try { return await this.runTurnOnce(workspace, req); } catch (e) {
         const msg = (e as Error).message;
@@ -115,7 +153,7 @@ export class DeepTutor {
     }
   }
 
-  private runTurnOnce(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object }): Promise<TurnResult> {
+  private runTurnOnce(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object; onSession?: (id: string) => void }): Promise<TurnResult> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl("/ws", workspace));
       const out: TurnResult = { sessionId: req.sessionId ?? "", turnId: "", text: "", qaPairs: [] };
@@ -133,7 +171,7 @@ export class DeepTutor {
       ws.onmessage = (m) => {
         arm();
         const e = JSON.parse(String(m.data));
-        if (e.session_id) out.sessionId = e.session_id;
+        if (e.session_id && e.session_id !== out.sessionId) { out.sessionId = e.session_id; req.onSession?.(e.session_id); }
         if (e.turn_id) out.turnId = e.turn_id;
         if (e.type === "result") {
           const md = e.metadata ?? {};
@@ -168,12 +206,16 @@ export class DeepTutor {
         if (e.type === "error") { clearTimeout(timer); ws.close(); reject(new Error(`judge: ${e.content}`)); }
         if (e.type === "done") {
           clearTimeout(timer); ws.close();
-          const first = text.trim().split("\n")[0] ?? "";
+          const lines = text.trim().split("\n");
+          const first = lines.find((l) => /[✅⚠❌]/.test(l)) ?? "";
+          if (!first) return reject(new Error(`judge gave no verdict: ${text.trim().slice(0, 120)}`));
           const score = first.includes("✅") ? 1 : first.includes("⚠") ? 0.5 : 0;
           resolve({ score, feedback: first.replace(/\*\*/g, "").slice(0, 300) });
         }
       };
       ws.onerror = () => { clearTimeout(timer); reject(new Error("cannot reach DeepTutor judge")); };
+      // Settled promises ignore later rejects, so this only fires when the socket drops before "done".
+      ws.onclose = () => { clearTimeout(timer); reject(new Error("DeepTutor judge closed before giving a verdict")); };
     });
   }
 

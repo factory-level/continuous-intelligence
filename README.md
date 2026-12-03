@@ -14,7 +14,45 @@ A human CI/CD pipeline. Unit tests verify the code is correct. Security scans ve
   Merging is blocked
 ```
 
-## How it works: many repos, one DeepTutor, your Claude subscription
+## The GitHub App (new): take the exam, the check passes, the PR can merge
+
+```
+PR opened/pushed ─webhook─► continuous-intelligence app ─► one required check: "continuous-intelligence"
+                                 │  concepts: claude -p, mapped onto a concept registry (stable IDs across repos)
+                                 │  already known? ask DeepTutor (one learner workspace = your record across every repo)
+   check Details link ─► Course (DeepTutor lesson from your diff)  ·  Exam (DeepTutor mimic exam)
+   pass ─► recorded in DeepTutor (spaced-repetition review starts) ─► check success ─► PR mergeable
+```
+
+- **Only what you don't know yet is examined.** Concepts you've already proven count everywhere. If a PR only uses concepts you know, the check goes green right away, and the exam becomes optional practice.
+- **Knowledge stays current on DeepTutor's schedule. This is rule (b), "proven, then refresh":**
+  - A concept proven at the required level or higher stays known.
+  - When it's due for review, you get a refresher, not a block.
+  - Rating it "again" in DeepTutor Practice makes it owed again.
+- **The exam is a DeepTutor mimic exam.** `claude -p` writes a reference exam sized to the level, and DeepTutor's mimic mode generates the real one in a hidden `ci: exam-forge` workspace. The exam-generation session is deleted afterwards. If DeepTutor fails, `claude -p` questions are used instead.
+- **You can take the exam without opening the course.** Failing an attempt gives you a DeepTutor lesson on what you missed, plus fresh questions.
+- **Rules that apply to every PR:**
+  - Policy is read from the **base** branch, so a PR can't exempt itself.
+  - A label that raises the level reopens concepts proven only at a lower level.
+  - A push supersedes the previous commit's check.
+- **Personal mode** (`--owner <login>`): only your own PRs are gated. Bots and other people's PRs get a neutral check. The gate is a commitment device, not a security boundary: the exam is open book, and you run every part of it.
+
+```bash
+npm run build
+# live: DeepTutor + your Claude subscription
+continuous-intelligence app --app-id <id> --private-key app.pem --webhook-secret <s> --owner <your-login> \
+  --deeptutor-workspaces deploy/deeptutor/data/user/workspace [--github-api https://api.github.com] [--public-url <url>]
+```
+
+Locally, `continuous-intelligence fake-github` stands in for github.com. It covers App JWT auth, PRs and diffs, check runs, signed webhooks, and a ruleset whose required check is pinned to the App. The design and the spikes behind it are in `docs/designs/github-app-gate.md` and `docs/spikes.md`.
+
+To register the real App later:
+1. Create a GitHub App with these permissions: Checks read/write, Pull requests read, and Contents read.
+2. Subscribe it to the `pull_request` and `check_run` events.
+3. Expose `/webhook`, for example through smee.io or Tailscale Funnel. Expose only `/webhook`, never DeepTutor.
+4. Add a ruleset that requires the `continuous-intelligence` check from this App.
+
+## How the Action version works: many repos, one DeepTutor, your Claude subscription
 
 ```
 repo A ─┐  PR event → self-hosted runner → action (check: tutor)
@@ -103,6 +141,7 @@ minExplanationChars:      # override the per-level written-answer minimum
 npm test                     # vitest unit tests (incl. the local tutor loop against a bare git remote)
 npm run test:act             # act: 16 offline scenarios, incl. the local tutor loop on a host-mode (self-hosted) runner
 npm run test:e2e             # LIVE: two repos, one DeepTutor, your Claude subscription (needs deploy/deeptutor running)
+npm run test:e2e:app         # LIVE: the GitHub App against fake GitHub, three repos, one DeepTutor (known learning, lapse, mimic exams)
 ```
 
 `two-repos.sh` builds `example/demo-app` (OAuth/OIDC) and `example/billing-service` (SQL plus password hashing). Each has its own git history, bare remote and copy of the action, and act runs them as self-hosted runner jobs. Both talk to one bridge and one DeepTutor. Simulated learners answer through the tutor's API, exactly as its browser UI does: demo-app fails once and then passes, billing-service passes first time. The script asserts:

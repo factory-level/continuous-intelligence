@@ -1,12 +1,12 @@
 import { Marked } from "marked";
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // Lessons are model output about a diff that other people may have written: never pass raw HTML through.
 const md = new Marked({ gfm: true, renderer: { html: ({ text }) => esc(text) } });
 export const renderMarkdown = (text: string) => md.parse(text, { async: false }) as string;
 
-const CSS = `
+export const CSS = `
 :root{--bg:#f7f6f3;--panel:#fff;--ink:#1d1d1f;--muted:#6b6b70;--line:#e4e2dc;--accent:#4f46e5;--accent-ink:#fff;--ok:#15803d;--ok-bg:#ecfdf3;--bad:#b42318;--bad-bg:#fef3f2;--code:#f1efe9}
 @media (prefers-color-scheme:dark){:root{--bg:#121214;--panel:#1b1b1f;--ink:#ececf1;--muted:#9a9aa5;--line:#2c2c33;--accent:#8b85ff;--accent-ink:#0d0d12;--ok:#4ade80;--ok-bg:#0f2a1a;--bad:#f97066;--bad-bg:#2d1513;--code:#24242b}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -37,7 +37,7 @@ textarea{width:100%;min-height:150px;font:inherit;padding:10px;border-radius:8px
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 `;
 
-const shell = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+export const shell = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><style>${CSS}</style></head><body><main>${body}</main></body></html>`;
 
 export function renderIndex(sessions: Array<{ id: string; repo: string; pr: number; title?: string; status: string; level: string; updatedAt?: string }>, notice?: string) {

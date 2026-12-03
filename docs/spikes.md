@@ -97,3 +97,15 @@ The questions are grounded and harder than the references. For example, the SQL 
 - **Concepts:** a canonical registry, extraction cached per PR head, and a dedupe pass for new IDs.
 - **Exam:** `claude -p` writes the reference, DeepTutor mimic writes the exam, and the DeepTutor judge grades. `claude -p` is the fallback.
 - **Open policy decision:** whether being past `due_at` blocks the PR or only offers a refresher (options a, b and c above).
+
+## Seen in the App's live end-to-end runs (2026-12-02)
+
+`npm run test:e2e:app` ran twice against the real DeepTutor. The second run passed all 19 checks.
+
+- **Safety classifier.** Mimic generation *was* flagged during these runs, with `Sonnet 5.5's safeguards flagged this message … [reasoning_extraction]`:
+  - In run 1, three turns were flagged, and the automatic retry recovered every exam.
+  - In run 2, one exam was flagged three times in a row, so the App fell back to `claude -p` questions. The learner still passed, and the check still went green.
+
+  Spike 4's "0 of 10 refused" does not hold up over time. The retry and the fallback are both required, not optional.
+- **Cleanup.** DeepTutor's `DELETE /api/sessions/{id}/purge` only removes sessions that are already in the recycle bin. Delete each session first, then purge it. Track every attempt's session, including retries, so none of them leaks an answer key.
+- **Concept cap.** The level's key concepts must be the extractor's top N by importance (`required`). Filtering out known concepts first and *then* capping made identical code owe different concepts in different repos.

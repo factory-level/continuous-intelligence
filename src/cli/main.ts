@@ -35,6 +35,11 @@ Commands:
             browser tutor: PR checks register sessions; you learn and pass the assessment at the URL
   tutor     install-service --vault <dir> [--port] [--host]   run the tutor as a systemd --user service
   secret    init                                           create the local signing secret
+  app       --app-id <id> --private-key <pem file> --webhook-secret <s> [--github-api https://api.github.com]
+            [--owner <login>] [--port 7430] [--public-url <url>] [--deeptutor-workspaces <dir>] [--offline]
+            the GitHub App: one required check per PR, linking to its Course and Exam (DeepTutor)
+  fake-github --app-id <id> --public-key <pem file> --webhook-url <url> --webhook-secret <s> [--port 7431]
+            local stand-in for github.com (PRs, check runs, webhooks, a required-check ruleset)
 
 Environment: CI_SECRET (signing secret), CI_OBSIDIAN_VAULT, CI_PROVIDER, CI_CLAUDE_MODEL,
              CI_TUTOR_PORT, CI_TUTOR_HOST, CI_TUTOR_URL, CI_TUTOR_HOME`;
@@ -44,6 +49,8 @@ const { values: opt, positionals } = parseArgs({
   options: {
     pr: { type: "string" }, level: { type: "string" }, base: { type: "string" }, vault: { type: "string" },
     provider: { type: "string" }, answers: { type: "string" }, learner: { type: "string" }, json: { type: "boolean" },
+    "app-id": { type: "string" }, "private-key": { type: "string" }, "webhook-secret": { type: "string" }, "github-api": { type: "string" },
+    owner: { type: "string" }, offline: { type: "boolean" }, "public-key": { type: "string" }, "webhook-url": { type: "string" }, home: { type: "string" },
     port: { type: "string" }, backend: { type: "string" }, "deeptutor-api": { type: "string" }, "deeptutor-ui": { type: "string" }, "deeptutor-workspaces": { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
@@ -275,7 +282,46 @@ function cmdSecret() {
   console.log(`Created ${SECRET_FILE}\nAdd it to the repository: gh secret set CI_SECRET < ${SECRET_FILE}`);
 }
 
-const commands: Record<string, () => unknown> = { tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
+async function cmdApp() {
+  const { composeApp } = await import("../app/compose.js");
+  const port = Number(opt.port ?? process.env.CI_APP_PORT ?? 7430);
+  const host = opt.host ?? process.env.CI_APP_HOST ?? "127.0.0.1";
+  const home = resolve(opt.home ?? process.env.CI_APP_HOME ?? join(homedir(), ".local", "share", "continuous-intelligence", "app"));
+  const keyFile = opt["private-key"] ?? process.env.CI_APP_PRIVATE_KEY ?? die("pass --private-key <App private key .pem>");
+  const live = !opt.offline;
+  const deeptutor = live ? {
+    apiUrl: opt["deeptutor-api"] ?? process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001",
+    uiUrl: opt["deeptutor-ui"] ?? process.env.CI_DEEPTUTOR_UI ?? "http://127.0.0.1:3782",
+    workspaceHostDir: resolve(opt["deeptutor-workspaces"] ?? process.env.CI_DEEPTUTOR_WORKSPACES ?? die("pass --deeptutor-workspaces <host dir mounted at /workspace in DeepTutor>")),
+    token: process.env.CI_DEEPTUTOR_TOKEN,
+  } : undefined;
+  const { server } = composeApp({
+    githubApi: opt["github-api"] ?? process.env.CI_GITHUB_API ?? "https://api.github.com",
+    appId: opt["app-id"] ?? process.env.CI_APP_ID ?? die("pass --app-id"),
+    privateKey: readFileSync(keyFile, "utf8"),
+    webhookSecret: opt["webhook-secret"] ?? process.env.CI_WEBHOOK_SECRET ?? die("pass --webhook-secret"),
+    publicUrl: opt["public-url"] ?? process.env.CI_APP_URL ?? `http://${host}:${port}`,
+    home, owner: opt.owner ?? process.env.CI_APP_OWNER, mode: live ? "live" : "offline", deeptutor,
+  });
+  server.listen(port, host, () => console.log(`continuous-intelligence app (${live ? "DeepTutor + claude" : "offline"}) on http://${host}:${port}  webhook: /webhook  data: ${home}`));
+  const stop = () => server.close(() => process.exit(0));
+  process.on("SIGINT", stop); process.on("SIGTERM", stop);
+}
+
+async function cmdFakeGithub() {
+  const { createFakeGitHub } = await import("../dev/fake-github.js");
+  const port = Number(opt.port ?? 7431);
+  const { server } = createFakeGitHub({
+    appId: opt["app-id"] ?? die("pass --app-id"),
+    publicKey: readFileSync(opt["public-key"] ?? die("pass --public-key <App public key .pem>"), "utf8"),
+    webhookUrl: opt["webhook-url"] ?? die("pass --webhook-url"), webhookSecret: opt["webhook-secret"] ?? die("pass --webhook-secret"),
+  });
+  server.listen(port, "127.0.0.1", () => console.log(`fake GitHub on http://127.0.0.1:${port}`));
+  const stop = () => server.close(() => process.exit(0));
+  process.on("SIGINT", stop); process.on("SIGTERM", stop);
+}
+
+const commands: Record<string, () => unknown> = { app: cmdApp, "fake-github": cmdFakeGithub, tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
 const cmd = positionals[0];
 if (opt.help || !cmd || !commands[cmd]) { console.log(HELP); process.exit(cmd && !opt.help ? 2 : 0); }
 try { await commands[cmd](); } catch (e) { die((e as Error).message); }

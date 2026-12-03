@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:act": "bash test/act/run.sh",
-    "test:e2e": "bash test/e2e/two-repos.sh"
+    "test:e2e": "bash test/e2e/two-repos.sh",
+    "test:e2e:app": "node test/e2e/app-two-repos.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

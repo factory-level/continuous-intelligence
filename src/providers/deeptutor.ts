@@ -20,7 +20,7 @@ import type { Concept, DiffInput, Grade, Lesson, Provider, Question } from "./ty
 const MAX_DIFF = 40_000;
 const clip = (d: string) => (d.length > MAX_DIFF ? `${d.slice(0, MAX_DIFF)}\n[diff truncated]` : d);
 
-export function deepTutorProvider(dt: DeepTutor, base: Provider, p: SessionPayload, state: { dt?: DeepTutorState }, onChange: () => void): Provider {
+export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<SessionPayload, "repo" | "pr" | "title">, state: { dt?: DeepTutorState }, onChange: () => void): Provider {
   async function turn(content: string) {
     const workspace = state.dt?.workspace ?? (await dt.ensureWorkspace(p.repo));
     const r = await dt.runTurn(workspace, { capability: "chat", content, sessionId: state.dt?.sessionId || undefined });
@@ -46,7 +46,7 @@ export function deepTutorProvider(dt: DeepTutor, base: Provider, p: SessionPaylo
 
     async gradeFreeText(q: Question, answer: string): Promise<Grade> {
       try {
-        return await dt.judge(state.dt!.workspace, { question_id: q.id, question: q.prompt, question_type: "written", options: null,
+        return await dt.judge(state.dt?.workspace ?? (await dt.ensureWorkspace(p.repo)), { question_id: q.id, question: q.prompt, question_type: "written", options: null,
           correct_answer: (q.rubric ?? []).join("; ") || "A correct, complete explanation grounded in the PR's code.", explanation: "" }, answer);
       } catch {
         return base.gradeFreeText(q, answer);

@@ -80,6 +80,7 @@ async function sitExam(id, correct, label) {
   const g = gateFile(id);
   const att = g.exam.attempts.at(-1);
   log(`${label}: attempt ${att.n} from ${att.source}${att.note ? ` (${att.note})` : ""}: ${att.questions.map((q) => q.kind).join(", ")}`);
+  await post(id, "begin", { attempt: att.n });
   const r = await post(id, "submit", { attempt: att.n, answers: answersFor(g, correct) });
   if (r.status !== 202) throw new Error(`submit failed: ${await r.text()}`);
   return until(`${label}: graded`, async () => { const v = await view(id); const h = v.exam.history.find((x) => x.n === att.n);

@@ -7405,6 +7405,7 @@ var init_levels = __esm({
         passMark: 0.7,
         minExplanationChars: 40,
         maxConcepts: 2,
+        timeLimitMin: 10,
         description: "Basic conceptual understanding"
       },
       medium: {
@@ -7414,6 +7415,7 @@ var init_levels = __esm({
         passMark: 0.8,
         minExplanationChars: 120,
         maxConcepts: 3,
+        timeLimitMin: 20,
         description: "Explain implementation and architectural decisions"
       },
       comprehensive: {
@@ -7423,6 +7425,7 @@ var init_levels = __esm({
         passMark: 0.85,
         minExplanationChars: 250,
         maxConcepts: 4,
+        timeLimitMin: 30,
         description: "Deep understanding, debugging and practical exercises"
       }
     };
@@ -10658,117 +10661,18 @@ var init_store = __esm({
 
 // src/app/ui.ts
 function renderHome(notice) {
-  return shell("continuous-intelligence", `<style>${EXTRA}</style><header><div class="eyebrow">Continuous Intelligence Continuous Development</div><h1>GitHub App</h1></header>
+  return shell("continuous-intelligence", `<header><div class="eyebrow">Continuous Intelligence Continuous Development</div><h1>GitHub App</h1></header>
     ${notice ? `<div class="banner bad">${esc(notice)}</div>` : ""}
-    <p class="muted">Open a pull request's <strong>continuous-intelligence</strong> check and follow its Details link to reach its course and exam.</p>`);
+    <p class="muted">Open a pull request's <strong>continuous-intelligence</strong> check and follow its Details link to take its exam.</p>`);
 }
-function renderGatePage(id) {
-  return shell("continuous-intelligence", `<style>${EXTRA}</style><div id="app"><p class="muted"><span class="spin"></span>Loading\u2026</p></div>
-<script>
-const ID=${JSON.stringify(id)};
-let G=null, tab=null, timer=null;
-const esc=(s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","'":"&#39;"})[c]);
-const fmt=(s)=>esc(s).replace(/\`([^\`]+)\`/g,"<code>$1</code>").replace(/\\n/g,"<br>");
-const pct=(n)=>Math.round((n??0)*100)+"%";
-const key=(k)=>"ci-app:"+ID+":"+k;
-const store={get(k){try{return JSON.parse(localStorage.getItem(key(k))||"null")}catch{return null}},set(k,v){try{localStorage.setItem(key(k),JSON.stringify(v))}catch{}}};
-const api=(p,b)=>fetch("/api/g/"+ID+(p?"/"+p:""),b?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)}:{cache:"no-store"});
-
-async function load(){
-  G=await (await api()).json();
-  if(!tab) tab = store.get("tab") || (G.status==="owed"?"exam":"course");
-  render();
-  clearTimeout(timer);
-  const busy=G.status==="analyzing"||G.course.status==="generating"||["generating","grading"].includes(G.exam.status);
-  if(busy) timer=setTimeout(load,1500);
+function renderMissingWeb() {
+  return shell("continuous-intelligence", `<header><h1>Exam app not built</h1></header>
+    <p>Run <code>npm run build</code> in the continuous-intelligence checkout, then reload this page.</p>`);
 }
-function banner(){
-  const s=G.status;
-  if(s==="analyzing") return '<div class="card"><p><span class="spin"></span>Checking what this PR asks you to understand\u2026</p></div>';
-  if(s==="owed"){ const n=G.concepts.filter(c=>c.owed).length; return '<div class="banner bad"><strong>Merging is blocked.</strong> Pass the exam on the '+n+' concept'+(n===1?"":"s")+' you haven\\'t proven yet. The course is optional: you can challenge the exam directly.</div>'; }
-  if(s==="passed") return '<div class="banner ok"><strong>Check passed.</strong> The PR is mergeable. What you proved is recorded in DeepTutor, so later PRs won\\'t ask again.</div>';
-  if(s==="satisfied") return '<div class="banner ok"><strong>Check passed.</strong> You have already proven every concept this PR depends on. The exam is optional practice'+(G.concepts.some(c=>c.refresher)?", and some topics are due for a refresher.":".")+'</div>';
-  if(s==="not_applicable") return '<div class="banner">'+esc(G.reason)+'</div>';
-  if(s==="superseded") return '<div class="banner bad">A newer commit was pushed. Open the check on the latest commit.</div>';
-  if(s==="error") return '<div class="banner bad"><strong>The tutor hit an error.</strong> '+esc(G.error)+' Use \u201CRe-evaluate\u201D on the check to retry.</div>';
-  return "";
-}
-function concepts(){
-  if(!G.concepts.length) return "";
-  return '<div class="card"><h2>What this PR depends on</h2><ul class="concepts">'+G.concepts.map(c=>{
-    const pill = !c.required ? '<span class="pill">not required at this level</span>' : c.passedHere ? '<span class="pill known">passed in this PR</span>' : c.owed ? '<span class="pill owed">'+(c.lapsed?"owed: lapsed in practice":"owed")+'</span>'
-      : c.known ? '<span class="pill known">known \xB7 '+esc(c.knownLevel)+' \xB7 '+esc(c.where)+'</span>'+(c.refresher?'<span class="pill refresh">refresher due</span>':"")
-      : '<span class="pill known">passed here</span>';
-    return '<li><strong>'+esc(c.title)+'</strong> <code>'+esc(c.id)+'</code>'+pill+'<br><span class="muted">'+fmt(c.summary)+'</span></li>';
-  }).join("")+'</ul>'+(G.learnerLink?'<p class="muted">Your record of what you know lives in DeepTutor: <a href="'+esc(G.learnerLink)+'" target="_blank" rel="noopener">open it</a>.</p>':"")+'</div>';
-}
-function course(){
-  const c=G.course;
-  if(c.status==="none") return '<div class="card"><h2>Course</h2><p>A lesson on '+(G.concepts.some(x=>x.owed)?"the concepts you still owe":"this PR\u2019s concepts")+', written from your diff by DeepTutor.</p><button onclick="startCourse()">Open the course</button></div>';
-  if(c.status==="generating") return '<div class="card"><p><span class="spin"></span>DeepTutor is writing your lesson from the diff\u2026</p><p class="muted">This takes a minute or two on your Claude subscription.</p></div>';
-  if(c.status==="error") return '<div class="card"><p class="poor">The course failed: '+esc(c.error)+'</p><button onclick="startCourse()">Try again</button></div>';
-  return c.lessons.map(l=>'<div class="card lesson"><h2>'+esc(l.title)+'</h2>'+l.html+'</div>').join("")+
-    (G.deeptutor?'<p><a href="'+esc(G.deeptutor)+'" target="_blank" rel="noopener">Keep learning in DeepTutor \u2192</a></p>':"")+
-    (["owed"].includes(G.status)?'<p><button onclick="go(\\'exam\\')">Take the exam \u2192</button></p>':"");
-}
-function exam(){
-  const e=G.exam, parts=[];
-  for(const h of e.history){
-    parts.push('<div class="banner '+(h.passed?"ok":"bad")+'"><strong>Attempt '+h.n+': '+pct(h.score)+' \xB7 '+(h.passed?"passed":"not yet")+'</strong> <span class="muted">(pass mark '+pct(G.passMark)+')</span>'+
-      (h.shortConcepts&&h.shortConcepts.length?'<br>Written answers too short for: '+h.shortConcepts.map(esc).join(", "):"")+'</div>');
-    parts.push('<div class="card">'+h.results.map(r=>'<div class="result"><span class="mark '+(r.score>=0.7?"good":"poor")+'">'+pct(r.score)+'</span><div><div>'+r.promptHtml+'</div><div class="muted">'+fmt(r.feedback)+'</div></div></div>').join("")+'</div>');
-    if(h.remedialHtml) parts.push('<div class="card lesson"><h2>What you missed</h2>'+h.remedialHtml+'</div>');
-  }
-  if(e.status==="generating"||e.status==="grading") parts.push('<div class="card"><p><span class="spin"></span>'+esc(e.activity||"Working\u2026")+'</p><p class="muted">DeepTutor runs on your Claude subscription. Exams take about a minute.</p></div>');
-  else if(e.status==="error") parts.push('<div class="card"><p class="poor">'+esc(e.error)+'</p><button onclick="startExam()">Try again</button></div>');
-  else if(e.open) parts.push(questions(e.open));
-  else if(["owed","satisfied","passed"].includes(G.status)){
-    const practice=G.status!=="owed";
-    parts.push('<div class="card"><h2>'+(practice?"Practice exam (optional)":"Exam")+'</h2><p>'+(practice
-      ?"The check is already green. A practice exam refreshes "+(G.concepts.some(c=>c.refresher)?"the topics due for review":"these topics")+" in DeepTutor."
-      :"Questions on the concepts you still owe, generated from your diff by DeepTutor\u2019s mimic exam. Level <strong>"+esc(G.level)+"</strong>, pass mark "+pct(G.passMark)+".")+'</p><button onclick="startExam()">'+(practice?"Start practice":(e.history.length?"Start the retake":"Take the exam"))+'</button></div>');
-  }
-  return parts.join("");
-}
-function questions(a){
-  const saved=store.get("answers:"+a.n)||{};
-  return '<form id="exam" class="card" onsubmit="submitExam(event,'+a.n+')"><h2>'+(G.exam.practice?"Practice":"Exam")+' \xB7 attempt '+a.n+'</h2>'+a.questions.map(q=>{
-    const name='q_'+q.id.replace(/[^\\w]/g,"_");
-    const head='<div class="q"><div class="kind">'+esc(q.conceptTitle)+' \xB7 '+(q.kind==="mcq"?"choose one":q.kind==="debug"?"debug":"explain")+'</div>'+q.promptHtml;
-    if(q.kind==="mcq") return head+q.choices.map((c,i)=>'<label class="choice"><input type="radio" name="'+name+'" value="'+i+'" data-q="'+esc(q.id)+'" '+(String(saved[q.id])===String(i)?"checked":"")+'> <span>'+fmt(c)+'</span></label>').join("")+'</div>';
-    return head+'<textarea name="'+name+'" data-q="'+esc(q.id)+'" oninput="keep('+a.n+')">'+esc(saved[q.id]||"")+'</textarea></div>';
-  }).join("")+'<p><button type="submit">Submit answers</button></p></form>';
-}
-function collect(){ const out={}; document.querySelectorAll("#exam [data-q]").forEach(el=>{ if(el.type==="radio"){ if(el.checked) out[el.dataset.q]=Number(el.value); } else out[el.dataset.q]=el.value; }); return out; }
-function keep(n){ store.set("answers:"+n, collect()); }
-document.addEventListener("change",e=>{ if(e.target.closest&&e.target.closest("#exam")&&G.exam.open) keep(G.exam.open.n); });
-async function submitExam(ev,n){ ev.preventDefault(); keep(n); const r=await api("submit",{attempt:n,answers:collect()}); if(!r.ok){alert((await r.json()).error);} load(); }
-async function startCourse(){ await api("course",{}); load(); }
-async function startExam(){ const r=await api("exam",{}); if(!r.ok){ G.exam.error=(await r.json()).error; } load(); }
-function go(t){ tab=t; store.set("tab",t); render(); window.scrollTo(0,0); }
-function render(){
-  const tabs=["owed","satisfied","passed"].includes(G.status)
-    ?'<nav class="tabs"><button class="'+(tab==="course"?"on":"")+'" onclick="go(\\'course\\')">Course</button><button class="'+(tab==="exam"?"on":"")+'" onclick="go(\\'exam\\')">Exam</button></nav>':"";
-  document.getElementById("app").innerHTML=
-    '<header><div class="eyebrow">continuous-intelligence</div><h1>'+esc(G.title||"Pull request")+' <span class="muted">#'+G.pr+'</span></h1>'+
-    '<div class="meta"><span>'+esc(G.repo)+'</span><span>@'+esc(G.author)+'</span><span class="badge">'+esc(G.level)+'</span><span class="muted">'+esc(G.levelReason)+'</span><span>commit <code>'+esc(G.headSha.slice(0,7))+'</code></span></div></header>'+
-    banner()+concepts()+tabs+(tabs?(tab==="course"?course():exam()):"");
-}
-load();
-</script>`);
-}
-var EXTRA;
 var init_ui2 = __esm({
   "src/app/ui.ts"() {
     "use strict";
     init_ui();
-    EXTRA = `
-.tabs{display:flex;gap:6px;margin:18px 0 0}.tabs button{background:var(--panel);color:var(--muted);border:1px solid var(--line)}
-.tabs button.on{color:var(--ink);border-color:var(--accent)}
-.pill{display:inline-block;font-size:12px;border-radius:999px;padding:1px 9px;border:1px solid var(--line);margin-left:6px;vertical-align:1px}
-.pill.owed{border-color:var(--bad);color:var(--bad)}.pill.known{border-color:var(--ok);color:var(--ok)}.pill.refresh{border-color:var(--accent);color:var(--accent)}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-`;
   }
 });
 
@@ -10776,7 +10680,8 @@ var init_ui2 = __esm({
 import { createServer as createServer2 } from "node:http";
 import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync7, mkdirSync as mkdirSync8, readFileSync as readFileSync6, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname4, join as join10 } from "node:path";
+import { dirname as dirname4, extname, join as join10, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
 function readBody2(req) {
   return new Promise((resolve2, reject) => {
     let size = 0;
@@ -10809,6 +10714,8 @@ function limiter(n) {
 function publicView2(g, o) {
   const open = g.exam.attempts.at(-1);
   const current = open && !open.graded ? open : void 0;
+  const lv = g.level === "exempt" ? void 0 : assessedLevel(g);
+  const kinds = (qs) => qs.reduce((m, q2) => (m[q2.kind] = (m[q2.kind] ?? 0) + 1, m), {});
   const conceptById = new Map(g.concepts.map((c) => [c.id, c]));
   return {
     id: g.id,
@@ -10851,20 +10758,44 @@ function publicView2(g, o) {
       lessons: g.course.lessons.map((l3) => ({ title: l3.title, html: renderMarkdown(l3.markdown.replace(/^\s*#{1,2} [^\n]*\n+/, "")) }))
     },
     deeptutor: g.dt?.link,
+    now: (/* @__PURE__ */ new Date()).toISOString(),
+    timeLimitMin: Math.round(timeLimitMs(g, o.timeLimitMs) / 6e3) / 10,
+    minChars: lv ? minExplanationChars(g.policy, lv) : 0,
     exam: {
       status: g.exam.status,
       activity: g.exam.activity,
       error: g.exam.error,
       practice: !!g.exam.practice,
-      open: current ? { n: current.n, source: current.source, questions: current.questions.map(({ id, conceptId, kind, prompt, choices }) => ({ id, conceptId, conceptTitle: conceptById.get(conceptId)?.title ?? conceptId, kind, promptHtml: renderMarkdown(prompt), choices })) } : null,
+      // Questions stay hidden until the author presses Begin, which starts the clock.
+      open: current ? {
+        n: current.n,
+        source: current.source,
+        startedAt: current.startedAt,
+        deadline: current.deadline,
+        count: current.questions.length,
+        kinds: kinds(current.questions),
+        topics: [...new Set(current.questions.map((q2) => conceptById.get(q2.conceptId)?.title ?? q2.conceptId))],
+        draft: current.startedAt ? current.draft ?? {} : {},
+        questions: current.startedAt ? current.questions.map(({ id, conceptId, kind, prompt, choices }) => ({ id, conceptId, conceptTitle: conceptById.get(conceptId)?.title ?? conceptId, kind, promptHtml: renderMarkdown(prompt), choices })) : []
+      } : null,
       history: g.exam.attempts.filter((a) => a.graded).map((a) => ({
         n: a.n,
         score: a.score,
         passed: a.passed,
         source: a.source,
-        shortConcepts: a.shortConcepts,
-        remedialHtml: a.remedial ? renderMarkdown(a.remedial) : void 0,
-        results: a.graded.map((r) => ({ promptHtml: renderMarkdown(r.question.prompt), kind: r.question.kind, answer: r.answer, score: r.score, feedback: r.feedback }))
+        startedAt: a.startedAt,
+        submittedAt: a.submittedAt,
+        autoSubmitted: !!a.autoSubmitted,
+        shortConcepts: a.shortConcepts?.map((id) => conceptById.get(id)?.title ?? id),
+        remedialHtml: a.remedial ? renderMarkdown(a.remedial.replace(/^\s*#{1,2} [^\n]*\n+/, "")) : void 0,
+        results: a.graded.map((r) => ({
+          promptHtml: renderMarkdown(r.question.prompt),
+          conceptTitle: conceptById.get(r.question.conceptId)?.title ?? r.question.conceptId,
+          kind: r.question.kind,
+          answer: r.answer,
+          score: r.score,
+          feedback: r.feedback
+        }))
       }))
     }
   };
@@ -10940,18 +10871,18 @@ ${table}</details>
       case "owed":
         return done(
           "action_required",
-          "Take a short quiz to merge",
-          `This pull request uses ${owed.length === 1 ? "an idea" : `${owed.length} ideas`} you haven't been quizzed on yet:
+          "Take a short exam to merge",
+          `This pull request uses ${owed.length === 1 ? "an idea" : `${owed.length} ideas`} you haven't been tested on yet:
 
 ${topics(owed)}
 
-**[Take the quiz](${link(g)})**. A short lesson is there too if you want it first. Pass, and this check turns green.
+**[Take the exam](${link(g)})**. A short lesson is there too if you want it first. Pass, and this check turns green.
 ${warn}${details}`
         );
       case "passed":
         return done(
           "success",
-          "Quiz passed. Ready to merge",
+          "Exam passed. Ready to merge",
           `You showed you understand the ideas in this pull request. It's saved, so you won't be asked about them again.
 
 [See your results](${link(g)})
@@ -10961,13 +10892,13 @@ ${warn}${details}`
         return done(
           "success",
           "Nothing new to learn. Ready to merge",
-          `You've already passed quizzes on the ideas in this pull request, so there's nothing to do.${g.known.some((k) => k.refresher) ? " Some are due for an optional refresher." : ""}
+          `You've already passed exams on the ideas in this pull request, so there's nothing to do.${g.known.some((k) => k.refresher) ? " Some are due for an optional refresher." : ""}
 
 [Practice (optional)](${link(g)})
 ${warn}${details}`
         );
       case "not_applicable":
-        return done("neutral", g.reason ?? "No quiz needed", `${g.reason ?? ""}`);
+        return done("neutral", g.reason ?? "No exam needed", `${g.reason ?? ""}`);
       case "error":
         return done("action_required", "Something went wrong. Click Re-evaluate to try again", `${g.error ?? ""}
 
@@ -11010,7 +10941,7 @@ ${warn}`);
       const lv = resolveLevel(g.labels, g.policy);
       g.level = lv.level;
       g.levelReason = lv.reason;
-      if (lv.exempt) return finish(g, "not_applicable", "No quiz needed: this pull request is marked learning:exempt.");
+      if (lv.exempt) return finish(g, "not_applicable", "No exam needed: this pull request is marked learning:exempt.");
       if (!g.diff) {
         g.diff = await client.diff(g.repo, g.pr);
         g.files = [...g.diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
@@ -11099,9 +11030,9 @@ ${warn}`);
         updatedAt: now
       };
       store.save(g);
-      if (pull.authorType === "Bot") return finish(g, "not_applicable", `No quiz needed: ${pull.author} is a bot.`);
+      if (pull.authorType === "Bot") return finish(g, "not_applicable", `No exam needed: ${pull.author} is a bot.`);
       if (o.owner && pull.author.toLowerCase() !== o.owner.toLowerCase()) {
-        return finish(g, "not_applicable", `No quiz needed: only @${o.owner}'s pull requests are quizzed, and this one is by @${pull.author}.`);
+        return finish(g, "not_applicable", `No exam needed: only @${o.owner}'s pull requests are examined, and this one is by @${pull.author}.`);
       }
       return analyze(g);
     }
@@ -11115,7 +11046,7 @@ ${warn}`);
     const lv = resolveLevel(g.labels, g.policy);
     g.level = lv.level;
     g.levelReason = lv.reason;
-    if (lv.exempt) return finish(g, "not_applicable", "No quiz needed: this pull request is marked learning:exempt.");
+    if (lv.exempt) return finish(g, "not_applicable", "No exam needed: this pull request is marked learning:exempt.");
     if (before !== g.level && g.exam.attempts.at(-1) && !g.exam.attempts.at(-1).graded) {
       g.exam.attempts.pop();
       g.exam.status = "none";
@@ -11225,6 +11156,41 @@ ${warn}`);
       log(`${g.repo}#${g.pr} exam error: ${g.exam.error}`);
     }
   }
+  const timers = /* @__PURE__ */ new Map();
+  function armDeadline(g) {
+    const a = g.exam.attempts.at(-1);
+    if (!a?.deadline || a.graded) return;
+    clearTimeout(timers.get(g.id));
+    const ms = Math.max(0, Date.parse(a.deadline) - Date.now());
+    const t = setTimeout(() => {
+      timers.delete(g.id);
+      const cur = g.exam.attempts.at(-1);
+      if (cur !== a || a.graded || g.exam.status !== "ready" || g.status === "superseded") return;
+      a.autoSubmitted = true;
+      a.submittedAt = (/* @__PURE__ */ new Date()).toISOString();
+      g.exam.status = "grading";
+      store.save(g);
+      log(`${g.repo}#${g.pr} attempt ${a.n}: time ran out, grading saved answers`);
+      background(() => grade(g, a.draft ?? {}));
+    }, ms);
+    t.unref?.();
+    timers.set(g.id, t);
+  }
+  function begin(g, n) {
+    const a = g.exam.attempts.at(-1);
+    if (g.exam.status !== "ready" || !a || a.graded) return `exam is ${g.exam.status}`;
+    if (n !== a.n) return `attempt ${n} is not the open attempt (${a.n})`;
+    if (!a.startedAt) {
+      const now = Date.now();
+      a.startedAt = new Date(now).toISOString();
+      a.deadline = new Date(now + timeLimitMs(g, o.timeLimitMs)).toISOString();
+      store.save(g);
+      armDeadline(g);
+    }
+    return void 0;
+  }
+  const GRACE_MS = 15e3;
+  const pastDeadline = (a) => !!a.deadline && Date.now() > Date.parse(a.deadline) + GRACE_MS;
   for (const g of store.all()) {
     if (g.course.status === "generating") {
       g.course.status = "none";
@@ -11245,6 +11211,19 @@ ${warn}`);
       store.save(g);
     }
     if (g.status === "analyzing") enqueue(`${g.repo}#${g.pr}`, () => analyze(g));
+    if (g.exam.status === "ready") armDeadline(g);
+  }
+  const webDir = o.webDir ?? join10(dirname4(fileURLToPath(import.meta.url)), "web");
+  const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png" };
+  function serveWeb(res, rel) {
+    const file = normalize(join10(webDir, rel));
+    if (!file.startsWith(webDir)) return json2(res, 404, { error: "not found" });
+    if (!existsSync7(file)) return rel === "index.html" ? send2(res, 200, renderMissingWeb(), "text/html") : json2(res, 404, { error: "not found" });
+    res.writeHead(200, {
+      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+      "cache-control": rel === "index.html" ? "no-store" : "public, max-age=31536000, immutable"
+    });
+    res.end(readFileSync6(file));
   }
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://app");
@@ -11255,6 +11234,7 @@ ${warn}`);
     }
     if (req.method === "GET" && path === "/healthz") return json2(res, 200, { ok: true, ledger: o.ledger.name, exams: o.exams.name, extractor: o.extractor.name });
     if (req.method === "GET" && path === "/") return send2(res, 200, renderHome(), "text/html");
+    if (req.method === "GET" && path.startsWith("/assets/")) return serveWeb(res, path.slice(1));
     if (req.method === "POST" && path === "/webhook") {
       const body = await readBody2(req);
       if (!verifyWebhook(o.webhookSecret, body, req.headers["x-hub-signature-256"])) return json2(res, 401, { error: "bad signature" });
@@ -11270,13 +11250,31 @@ ${warn}`);
       onWebhook(String(req.headers["x-github-event"] ?? ""), payload);
       return json2(res, 202, { accepted: true });
     }
-    const m = /^\/(api\/)?g\/([0-9a-f]{24})(?:\/(course|exam|submit))?$/.exec(path);
+    const m = /^\/(api\/)?g\/([0-9a-f]{24})(?:\/(course|exam|submit|begin|answers))?$/.exec(path);
     if (m) {
       const g = store.get(m[2]);
       if (!g) return m[1] ? json2(res, 404, { error: "unknown check" }) : send2(res, 404, renderHome("Unknown or expired link."), "text/html");
-      if (req.method === "GET" && !m[1] && !m[3]) return send2(res, 200, renderGatePage(g.id), "text/html");
+      if (req.method === "GET" && !m[1] && !m[3]) return serveWeb(res, "index.html");
       if (req.method === "GET" && m[1] && !m[3]) {
-        return json2(res, 200, publicView2(g, { publicUrl: o.publicUrl, learnerLink: await o.ledger.link?.(g.author).catch(() => void 0) }));
+        return json2(res, 200, publicView2(g, { publicUrl: o.publicUrl, timeLimitMs: o.timeLimitMs, learnerLink: await o.ledger.link?.(g.author).catch(() => void 0) }));
+      }
+      if (req.method === "POST" && m[1] && (m[3] === "begin" || m[3] === "answers")) {
+        let body;
+        try {
+          body = JSON.parse(await readBody2(req));
+        } catch {
+          return json2(res, 400, { error: "invalid JSON" });
+        }
+        if (m[3] === "begin") {
+          const err = begin(g, body.attempt);
+          return err ? json2(res, 409, { error: err }) : json2(res, 200, { startedAt: g.exam.attempts.at(-1).startedAt, deadline: g.exam.attempts.at(-1).deadline });
+        }
+        const a = g.exam.attempts.at(-1);
+        if (g.exam.status !== "ready" || !a || a.graded || body.attempt !== a.n || !a.startedAt) return json2(res, 409, { error: "no exam in progress" });
+        if (pastDeadline(a)) return json2(res, 409, { error: "time is up" });
+        a.draft = body.answers ?? {};
+        store.save(g);
+        return json2(res, 200, { saved: true });
       }
       if (req.method === "POST" && m[1] && m[3] === "course") {
         startCourse(g);
@@ -11297,6 +11295,12 @@ ${warn}`);
         if (g.status === "superseded") return json2(res, 409, { error: "a newer commit was pushed; open the latest check" });
         if (g.exam.status !== "ready" || !open || open.graded) return json2(res, 409, { error: `exam is ${g.exam.status}` });
         if (body.attempt !== open.n) return json2(res, 409, { error: `attempt ${body.attempt} is not the open attempt (${open.n})` });
+        if (!open.startedAt) return json2(res, 409, { error: "press Begin before submitting" });
+        if (pastDeadline(open)) return json2(res, 409, { error: "time is up: your saved answers are being graded" });
+        clearTimeout(timers.get(g.id));
+        timers.delete(g.id);
+        open.submittedAt = (/* @__PURE__ */ new Date()).toISOString();
+        open.draft = body.answers ?? open.draft;
         g.exam.status = "grading";
         store.save(g);
         background(() => grade(g, body.answers ?? {}));
@@ -11313,7 +11317,7 @@ ${warn}`);
   });
   return { server, store, registry, idle };
 }
-var CHECK_NAME, MAX_BODY2, PR_ACTIONS, send2, json2, isLocal, pct;
+var CHECK_NAME, MAX_BODY2, PR_ACTIONS, send2, json2, isLocal, pct, timeLimitMs;
 var init_server = __esm({
   "src/app/server.ts"() {
     "use strict";
@@ -11341,6 +11345,7 @@ var init_server = __esm({
       }
     };
     pct = (n) => `${Math.round((n ?? 0) * 100)}%`;
+    timeLimitMs = (g, override) => override ?? (g.level === "exempt" ? 0 : LEVEL_SPECS[assessedLevel(g)].timeLimitMin * 6e4);
   }
 });
 
@@ -11351,7 +11356,7 @@ __export(compose_exports, {
 });
 function composeApp(c) {
   const github = new GitHubApp({ apiUrl: c.githubApi, appId: c.appId, privateKey: c.privateKey });
-  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log };
+  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log, timeLimitMs: c.timeLimitMs };
   let o;
   if (c.mode === "offline") {
     o = {

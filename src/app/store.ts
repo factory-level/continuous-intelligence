@@ -33,6 +33,14 @@ export interface ExamAttempt {
   passed?: boolean;
   shortConcepts?: string[];
   remedial?: string;
+  /** Set when the author presses Begin; questions are hidden until then. */
+  startedAt?: string;
+  /** startedAt + the level's time limit; the attempt auto-submits here. */
+  deadline?: string;
+  /** Answers saved as the author goes, graded if time runs out. */
+  draft?: Record<string, unknown>;
+  submittedAt?: string;
+  autoSubmitted?: boolean;
 }
 
 export interface Gate {

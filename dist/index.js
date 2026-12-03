@@ -26997,6 +26997,7 @@ var LEVEL_SPECS = {
     passMark: 0.7,
     minExplanationChars: 40,
     maxConcepts: 2,
+    timeLimitMin: 10,
     description: "Basic conceptual understanding"
   },
   medium: {
@@ -27006,6 +27007,7 @@ var LEVEL_SPECS = {
     passMark: 0.8,
     minExplanationChars: 120,
     maxConcepts: 3,
+    timeLimitMin: 20,
     description: "Explain implementation and architectural decisions"
   },
   comprehensive: {
@@ -27015,6 +27017,7 @@ var LEVEL_SPECS = {
     passMark: 0.85,
     minExplanationChars: 250,
     maxConcepts: 4,
+    timeLimitMin: 30,
     description: "Deep understanding, debugging and practical exercises"
   }
 };

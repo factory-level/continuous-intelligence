@@ -15,12 +15,14 @@ export interface ComposeOptions {
   deeptutor?: DeepTutorOptions;
   /** Offline mode: share a ledger across app instances (tests). */
   ledger?: Ledger;
+  /** Overrides each level's exam time limit (tests and demos). */
+  timeLimitMs?: number;
   log?: (m: string) => void;
 }
 
 export function composeApp(c: ComposeOptions) {
   const github = new GitHubApp({ apiUrl: c.githubApi, appId: c.appId, privateKey: c.privateKey });
-  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log };
+  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log, timeLimitMs: c.timeLimitMs };
   let o: AppOptions;
   if (c.mode === "offline") {
     o = { ...common, extractor: providerExtractor(offlineProvider), ledger: c.ledger ?? new MemoryLedger(), exams: providerExamService(offlineProvider),

@@ -3,3 +3,4 @@ node_modules/
 *.log
 .playwright-mcp/
 deploy/deeptutor/data/
+web/node_modules/

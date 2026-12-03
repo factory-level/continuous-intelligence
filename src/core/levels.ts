@@ -15,15 +15,17 @@ export interface LevelSpec {
   minExplanationChars: number;
   /** Maximum concepts assessed in one sitting. */
   maxConcepts: number;
+  /** Exam time limit in minutes; the exam auto-submits when it runs out. */
+  timeLimitMin: number;
   description: string;
 }
 
 export const LEVEL_SPECS: Record<AssessedLevel, LevelSpec> = {
-  light: { mcq: 1, explain: 1, debug: 0, passMark: 0.7, minExplanationChars: 40, maxConcepts: 2,
+  light: { mcq: 1, explain: 1, debug: 0, passMark: 0.7, minExplanationChars: 40, maxConcepts: 2, timeLimitMin: 10,
     description: "Basic conceptual understanding" },
-  medium: { mcq: 2, explain: 1, debug: 0, passMark: 0.8, minExplanationChars: 120, maxConcepts: 3,
+  medium: { mcq: 2, explain: 1, debug: 0, passMark: 0.8, minExplanationChars: 120, maxConcepts: 3, timeLimitMin: 20,
     description: "Explain implementation and architectural decisions" },
-  comprehensive: { mcq: 2, explain: 1, debug: 1, passMark: 0.85, minExplanationChars: 250, maxConcepts: 4,
+  comprehensive: { mcq: 2, explain: 1, debug: 1, passMark: 0.85, minExplanationChars: 250, maxConcepts: 4, timeLimitMin: 30,
     description: "Deep understanding, debugging and practical exercises" },
 };
 

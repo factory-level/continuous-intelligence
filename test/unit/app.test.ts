@@ -56,6 +56,7 @@ async function takeExam(g: Gate, correct: boolean) {
   expect((await post(g, "exam")).status).toBe(202);
   await app.idle();
   g = app.store.get(g.id)!;
+  expect((await post(g, "begin", { attempt: g.exam.attempts.at(-1)!.n })).status).toBe(200);
   expect((await post(g, "submit", { attempt: g.exam.attempts.at(-1)!.n, answers: answers(g, correct) })).status).toBe(202);
   await app.idle();
   return app.store.get(g.id)!;
@@ -99,6 +100,7 @@ describe("GitHub App (offline, against fake GitHub)", () => {
     expect(JSON.stringify(open)).not.toMatch(/answerIndex|rubric/);
 
     // Then pass on the retake.
+    await post(g, "begin", { attempt: 2 });
     await post(g, "submit", { attempt: 2, answers: answers(g, true) });
     await app.idle();
     g = app.store.get(g.id)!;
@@ -198,5 +200,50 @@ describe("GitHub App (offline, against fake GitHub)", () => {
     expect(gateFor("example/shared", 1).status).toBe("not_applicable");
     expect(gateFor("example/shared", 2).status).toBe("not_applicable");
     expect((await mergeState("example/shared", 1)).required[0].conclusion).toBe("neutral");
+  });
+
+  it("hides the questions until Begin, then auto-submits the saved answers when time runs out", async () => {
+    await ctl("repos", { fullName: "example/timed", requireCheck: "continuous-intelligence" });
+    await ctl("repos/example/timed/pulls", { title: "Timed OAuth", author: OWNER, diff: OAUTH, labels: ["learning:light"] });
+    await app.idle();
+    let g = gateFor("example/timed", 1);
+    expect((await post(g, "exam")).status).toBe(202);
+    await app.idle();
+    g = app.store.get(g.id)!;
+    let open = (await view(g)).exam.open;
+    expect(open.questions).toEqual([]);
+    expect(open.count).toBeGreaterThan(0);
+    expect((await post(g, "submit", { attempt: open.n, answers: {} })).status).toBe(409); // not begun
+    expect((await post(g, "answers", { attempt: open.n, answers: {} })).status).toBe(409);
+
+    app.options.timeLimitMs = 400;
+    try {
+      expect((await post(g, "begin", { attempt: open.n })).status).toBe(200);
+      open = (await view(g)).exam.open;
+      expect(open.questions.length).toBe(open.count);
+      expect(Date.parse(open.deadline) - Date.parse(open.startedAt)).toBe(400);
+      // Save correct answers as a draft, never press Submit.
+      expect((await post(g, "answers", { attempt: open.n, answers: answers(app.store.get(g.id)!, true) })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 600));
+      await app.idle();
+    } finally { app.options.timeLimitMs = undefined; }
+    g = app.store.get(g.id)!;
+    const a = g.exam.attempts[0];
+    expect(a.autoSubmitted).toBe(true);
+    expect(a.passed).toBe(true);
+    expect((await view(g)).exam.history[0].autoSubmitted).toBe(true);
+  });
+
+  it("rejects a submit after the deadline and grace period", async () => {
+    await ctl("repos", { fullName: "example/late", requireCheck: "continuous-intelligence" });
+    await ctl("repos/example/late/pulls", { title: "Late OAuth", author: OWNER, diff: OAUTH, labels: ["learning:light"] });
+    await app.idle();
+    let g = gateFor("example/late", 1);
+    await post(g, "exam"); await app.idle();
+    g = app.store.get(g.id)!;
+    const a = g.exam.attempts[0];
+    await post(g, "begin", { attempt: a.n });
+    a.deadline = new Date(Date.now() - 60_000).toISOString(); // pretend the clock ran out a minute ago
+    expect((await post(g, "submit", { attempt: a.n, answers: answers(g, true) })).status).toBe(409);
   });
 });

@@ -10906,23 +10906,27 @@ function createApp(o) {
   }
   function checkUpdate(g) {
     const owed = g.concepts.filter((c) => g.owed.includes(c.id));
-    const known = g.concepts.filter((c) => (g.required ?? []).includes(c.id) && !g.owed.includes(c.id));
     const row = (c) => {
       const k = g.known.find((s) => s.conceptId === c.id);
       const status = !(g.required ?? []).includes(c.id) ? `not required at ${g.level} (beyond its ${LEVEL_SPECS[assessedLevel(g)].maxConcepts} key concepts)` : g.status === "passed" && g.owed.includes(c.id) ? `passed in this PR (${g.passedLevel ?? g.level})` : g.owed.includes(c.id) ? k?.lapsed ? "owed (lapsed in practice)" : "owed" : k?.known ? `known: ${k.level}, proven in ${k.where}${k.refresher ? " \xB7 refresher due" : ""}` : "passed in this PR";
       return `| ${c.title} (\`${c.id}\`) | ${status} |`;
     };
-    const table = g.concepts.length ? `| Concept | Status |
+    const table = g.concepts.length ? `| Topic | Status |
 |---|---|
 ${g.concepts.map(row).join("\n")}
 ` : "";
     const warn = isLocal(o.publicUrl) ? `
-> \u26A0\uFE0F These links point to \`${new URL(o.publicUrl).host}\`. They only open on the machine running continuous-intelligence.
+> \u26A0\uFE0F This link only opens on the computer running continuous-intelligence.
 ` : "";
-    const links = `
-**[Open the course and exam](${link(g)})** \xB7 you can take the exam without the course.
-${warn}`;
-    const level = `Level: **${g.level}** (${g.levelReason}).`;
+    const level = `Level: ${g.level} (${g.levelReason}).`;
+    const details = `
+<details><summary>Details</summary>
+
+${level}${g.status === "owed" ? ` Pass mark ${pct(LEVEL_SPECS[assessedLevel(g)].passMark)}.` : ""}
+
+${table}</details>
+`;
+    const topics = (cs) => cs.map((c) => `- ${c.title}`).join("\n");
     const done = (conclusion, title, summary) => ({
       status: "completed",
       conclusion,
@@ -10932,35 +10936,43 @@ ${warn}`;
     });
     switch (g.status) {
       case "analyzing":
-        return { status: "in_progress", details_url: link(g), output: { title: "Checking what this PR asks you to understand", summary: `${level}${links}` } };
+        return { status: "in_progress", details_url: link(g), output: { title: "Reading your changes\u2026", summary: "This takes about a minute." } };
       case "owed":
         return done(
           "action_required",
-          `Learn ${owed.length} concept${owed.length === 1 ? "" : "s"} to merge: ${owed.map((c) => c.title).join(", ")}`,
-          `${level} Pass mark ${pct(LEVEL_SPECS[assessedLevel(g)].passMark)}.
+          "Take a short quiz to merge",
+          `This pull request uses ${owed.length === 1 ? "an idea" : `${owed.length} ideas`} you haven't been quizzed on yet:
 
-${table}${links}`
+${topics(owed)}
+
+**[Take the quiz](${link(g)})**. A short lesson is there too if you want it first. Pass, and this check turns green.
+${warn}${details}`
         );
-      case "passed": {
-        const a = g.exam.attempts.filter((x) => x.passed).at(-1);
-        return done("success", `Passed the ${g.level} exam${a ? ` (${pct(a.score)})` : ""}`, `${level}
+      case "passed":
+        return done(
+          "success",
+          "Quiz passed. Ready to merge",
+          `You showed you understand the ideas in this pull request. It's saved, so you won't be asked about them again.
 
-${table}${links}`);
-      }
+[See your results](${link(g)})
+${warn}${details}`
+        );
       case "satisfied":
         return done(
           "success",
-          `Already known: ${known.length} concept${known.length === 1 ? "" : "s"}${g.known.some((k) => k.refresher) ? " (refresher available)" : ""}`,
-          `${level} Every concept this PR depends on is already proven, so no exam is required. Practice is optional.
+          "Nothing new to learn. Ready to merge",
+          `You've already passed quizzes on the ideas in this pull request, so there's nothing to do.${g.known.some((k) => k.refresher) ? " Some are due for an optional refresher." : ""}
 
-${table}${links}`
+[Practice (optional)](${link(g)})
+${warn}${details}`
         );
       case "not_applicable":
-        return done("neutral", g.reason ?? "Not gated", `${g.reason ?? ""}`);
+        return done("neutral", g.reason ?? "No quiz needed", `${g.reason ?? ""}`);
       case "error":
-        return done("action_required", "The tutor hit an error", `${g.error ?? ""}
+        return done("action_required", "Something went wrong. Click Re-evaluate to try again", `${g.error ?? ""}
 
-Use **Re-evaluate** to try again.${links}`);
+[Open the page](${link(g)})
+${warn}`);
       default:
         return {};
     }
@@ -10998,7 +11010,7 @@ Use **Re-evaluate** to try again.${links}`);
       const lv = resolveLevel(g.labels, g.policy);
       g.level = lv.level;
       g.levelReason = lv.reason;
-      if (lv.exempt) return finish(g, "not_applicable", "Exempt: learning:exempt is allowed by this repository's policy.");
+      if (lv.exempt) return finish(g, "not_applicable", "No quiz needed: this pull request is marked learning:exempt.");
       if (!g.diff) {
         g.diff = await client.diff(g.repo, g.pr);
         g.files = [...g.diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
@@ -11087,9 +11099,9 @@ Use **Re-evaluate** to try again.${links}`);
         updatedAt: now
       };
       store.save(g);
-      if (pull.authorType === "Bot") return finish(g, "not_applicable", `Bot PRs are not gated (author: ${pull.author}).`);
+      if (pull.authorType === "Bot") return finish(g, "not_applicable", `No quiz needed: ${pull.author} is a bot.`);
       if (o.owner && pull.author.toLowerCase() !== o.owner.toLowerCase()) {
-        return finish(g, "not_applicable", `Personal mode: only @${o.owner}'s pull requests are gated. This one is by @${pull.author}.`);
+        return finish(g, "not_applicable", `No quiz needed: only @${o.owner}'s pull requests are quizzed, and this one is by @${pull.author}.`);
       }
       return analyze(g);
     }
@@ -11103,7 +11115,7 @@ Use **Re-evaluate** to try again.${links}`);
     const lv = resolveLevel(g.labels, g.policy);
     g.level = lv.level;
     g.levelReason = lv.reason;
-    if (lv.exempt) return finish(g, "not_applicable", "Exempt: learning:exempt is allowed by this repository's policy.");
+    if (lv.exempt) return finish(g, "not_applicable", "No quiz needed: this pull request is marked learning:exempt.");
     if (before !== g.level && g.exam.attempts.at(-1) && !g.exam.attempts.at(-1).graded) {
       g.exam.attempts.pop();
       g.exam.status = "none";

@@ -46,5 +46,5 @@ export interface Provider {
   /** `exclude`: prompts already asked in earlier attempts, so retakes get fresh questions. */
   generateQuestions(concepts: Concept[], level: AssessedLevel, input: DiffInput, exclude?: string[]): Promise<Question[]>;
   gradeFreeText(question: Question, answer: string): Promise<Grade>;
-  generateCourse(concepts: Concept[], misses: Array<{ question: Question; answer: string; feedback: string }>): Promise<string>;
+  generateCourse(concepts: Concept[], misses: Array<{ question: Question; answer: string; feedback: string }>, input?: DiffInput): Promise<string>;
 }

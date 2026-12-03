@@ -116,7 +116,7 @@ export function publicView(g: Gate, o: { publicUrl: string; learnerLink?: string
           ({ id, conceptId, conceptTitle: conceptById.get(conceptId)?.title ?? conceptId, kind, promptHtml: renderMarkdown(prompt), choices })) : [] } : null,
       history: g.exam.attempts.filter((a) => a.graded).map((a) => ({ n: a.n, score: a.score, passed: a.passed, source: a.source,
         startedAt: a.startedAt, submittedAt: a.submittedAt, autoSubmitted: !!a.autoSubmitted,
-        shortConcepts: a.shortConcepts?.map((id) => conceptById.get(id)?.title ?? id), remedialHtml: a.remedial ? renderMarkdown(a.remedial.replace(/^\s*#{1,2} [^\n]*\n+/, "")) : undefined,
+        remedialError: a.remedialError, shortConcepts: a.shortConcepts?.map((id) => conceptById.get(id)?.title ?? id), remedialHtml: a.remedial ? renderMarkdown(a.remedial.replace(/^\s*#{1,2} [^\n]*\n+/, "")) : undefined,
         results: a.graded!.map((r) => ({ promptHtml: renderMarkdown(r.question.prompt), conceptTitle: conceptById.get(r.question.conceptId)?.title ?? r.question.conceptId,
           kind: r.question.kind, answer: r.answer, score: r.score, feedback: r.feedback })) })),
     },
@@ -330,7 +330,7 @@ export function createApp(o: AppOptions) {
 
   async function makeAttempt(g: Gate) {
     const exclude = g.exam.attempts.flatMap((a) => a.questions.map((q) => q.prompt));
-    g.exam.status = "generating"; g.exam.activity = "Writing your exam from the diff"; store.save(g);
+    g.exam.status = "generating"; g.exam.activity = "Writing your exam from the diff"; g.exam.error = undefined; store.save(g);
     const exam = await heavy(() => o.exams.generate(examConcepts(g), assessedLevel(g), { diff: g.diff, files: g.files }, exclude));
     g.exam.attempts.push({ n: g.exam.attempts.length + 1, questions: exam.questions, source: exam.source, note: exam.note });
     g.exam.status = "ready"; g.exam.activity = undefined; store.save(g);
@@ -343,7 +343,18 @@ export function createApp(o: AppOptions) {
     if (open && !open.graded) return undefined;
     g.exam.practice = g.status !== "owed";
     background(async () => {
-      try { await makeAttempt(g); } catch (e) { g.exam.status = "error"; g.exam.error = (e as Error).message; g.exam.activity = undefined; store.save(g); }
+      try {
+        // Recovering from an error after a failed attempt: retry its lesson on what was missed first.
+        const last = g.exam.attempts.at(-1);
+        if (last?.graded && !last.passed && !last.remedial) {
+          g.exam.status = "generating"; g.exam.activity = "Writing a lesson on what you missed"; store.save(g);
+          const misses = last.graded.filter((r) => r.score < 0.7);
+          try { last.remedial = await heavy(() => prov(g).generateCourse(examConcepts(g), misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })), { diff: g.diff, files: g.files })); delete last.remedialError; }
+          catch (e) { last.remedialError = (e as Error).message; }
+          store.save(g);
+        }
+        await makeAttempt(g);
+      } catch (e) { g.exam.status = "error"; g.exam.error = (e as Error).message; g.exam.activity = undefined; store.save(g); }
     });
     return undefined;
   }
@@ -369,7 +380,9 @@ export function createApp(o: AppOptions) {
         return;
       }
       g.exam.activity = "Writing a lesson on what you missed"; store.save(g);
-      attempt.remedial = await heavy(() => prov(g).generateCourse(covered, out.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback }))));
+      // The lesson on what was missed is helpful but optional: never let it block the retake.
+      try { attempt.remedial = await heavy(() => prov(g).generateCourse(covered, out.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })), { diff: g.diff, files: g.files })); }
+      catch (e) { attempt.remedialError = (e as Error).message; log(`${g.repo}#${g.pr} remedial lesson failed: ${attempt.remedialError}`); }
       store.save(g);
       g.exam.activity = "Preparing fresh questions for your retake";
       await makeAttempt(g);

@@ -59,7 +59,7 @@ function Hero({ gate, onExam, onLesson }: { gate: GateView; onExam: () => void; 
   return null;
 }
 
-export function Overview({ gate, onExam, onLesson }: { gate: GateView; onExam: () => void; onLesson: () => void }) {
+export function Overview({ gate, onExam, onLesson, onResults }: { gate: GateView; onExam: () => void; onLesson: () => void; onResults: (n: number) => void }) {
   const required = gate.concepts.filter((c) => c.required);
   const extra = gate.concepts.filter((c) => !c.required);
   return (
@@ -90,13 +90,13 @@ export function Overview({ gate, onExam, onLesson }: { gate: GateView; onExam: (
           <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><History className="size-4" /> Attempts</h2>
           <ul className="mt-4 divide-y rounded-xl border">
             {[...gate.exam.history].reverse().map((a) => (
-              <li key={a.n} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <li key={a.n}><button type="button" onClick={() => onResults(a.n)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50">
                 {a.passed ? <CheckCircle2 className="size-4 text-success" /> : <XCircle className="size-4 text-destructive" />}
                 <span className="font-medium">Attempt {a.n}</span>
                 <span className="tabular text-muted-foreground">{pct(a.score)}</span>
                 {a.autoSubmitted && <Badge variant="outline" className="gap-1"><Clock /> Time ran out</Badge>}
-                <span className="ml-auto text-muted-foreground">{a.passed ? "Passed" : "Not yet"}</span>
-              </li>
+                <span className="ml-auto text-muted-foreground">{a.passed ? "Passed" : "Not yet"} · See results</span>
+              </button></li>
             ))}
           </ul>
         </section>

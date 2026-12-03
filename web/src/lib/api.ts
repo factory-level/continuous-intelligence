@@ -17,7 +17,7 @@ export interface OpenAttempt {
 export interface Result { promptHtml: string; conceptTitle: string; kind: Kind; answer: string; score: number; feedback: string }
 export interface Attempt {
   n: number; score: number; passed: boolean; source: string; startedAt?: string; submittedAt?: string; autoSubmitted: boolean;
-  shortConcepts?: string[]; remedialHtml?: string; results: Result[];
+  shortConcepts?: string[]; remedialHtml?: string; remedialError?: string; results: Result[];
 }
 export interface GateView {
   id: string; repo: string; pr: number; title: string; author: string; headSha: string;

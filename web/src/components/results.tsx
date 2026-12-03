@@ -3,7 +3,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { kindLabel, pct, prUrl, type Attempt, type GateView } from "@/lib/api";
+import { kindLabel, pct, post, prUrl, type Attempt, type GateView } from "@/lib/api";
 import { Prose } from "./chrome";
 
 const duration = (a: Attempt) => {
@@ -22,10 +22,11 @@ export function Grading({ activity }: { activity?: string }) {
   );
 }
 
-export function Results({ gate, attempt, onBack, onRetake, onLesson }: { gate: GateView; attempt: Attempt; onBack: () => void; onRetake: () => void; onLesson: () => void }) {
+export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: { gate: GateView; attempt: Attempt; onBack: () => void; onRetake: () => void; onLesson: () => void; reload: () => Promise<unknown> }) {
   const practice = gate.exam.practice;
   const isLatest = gate.exam.history.at(-1)?.n === attempt.n;
   const retakeReady = !!gate.exam.open && !gate.exam.open.startedAt;
+  const stalled = !gate.exam.open && (gate.exam.status === "error" || gate.exam.status === "none");
   const correct = attempt.results.filter((r) => r.score >= 0.7).length;
   const time = duration(attempt);
 
@@ -51,6 +52,7 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson }: { gate: G
             {time && <div><dt className="text-muted-foreground">Time</dt><dd className="tabular mt-0.5 text-lg font-medium">{time}</dd></div>}
           </dl>
         </div>
+        {stalled && gate.exam.error && <p className="mt-4 text-sm text-destructive">Preparing the retake stopped: {gate.exam.error}</p>}
         <p className="mt-6 max-w-prose">
           {attempt.passed
             ? practice ? "Nice. That's recorded in DeepTutor and pushes your next review date out." : "The check on your pull request is green. You can merge."
@@ -59,7 +61,10 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson }: { gate: G
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
           {attempt.passed && !practice && <Button size="lg" asChild><a href={prUrl(gate)} target="_blank" rel="noreferrer">Back to the pull request <ArrowRight /></a></Button>}
-          {!attempt.passed && isLatest && gate.status === "owed" && (
+          {!attempt.passed && isLatest && gate.status === "owed" && stalled && (
+            <Button size="lg" onClick={() => post("exam").then(reload)}><RotateCcw /> Prepare the retake</Button>
+          )}
+          {!attempt.passed && isLatest && gate.status === "owed" && !stalled && (
             <Button size="lg" onClick={onRetake} disabled={!retakeReady}>
               {retakeReady ? <RotateCcw /> : <Loader2 className="animate-spin" />}{retakeReady ? "Start the retake" : (gate.exam.activity ?? "Preparing your retake") + "…"}
             </Button>
@@ -73,6 +78,8 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson }: { gate: G
           <h2 className="text-lg font-semibold tracking-tight">What you missed</h2>
           {attempt.remedialHtml
             ? <Prose className="mt-4" html={attempt.remedialHtml} />
+            : attempt.remedialError || !isLatest || gate.exam.open || stalled
+            ? <p className="mt-3 text-sm text-muted-foreground">The lesson on what you missed couldn't be written this time. The feedback below covers each question, and the full lesson is still available.</p>
             : <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> DeepTutor is writing a short lesson on the questions you missed…</p>}
         </section>
       )}

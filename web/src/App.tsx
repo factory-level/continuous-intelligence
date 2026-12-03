@@ -53,14 +53,14 @@ export default function App() {
   if (view === "lesson") body = <Lesson gate={gate} reload={reload} onBack={() => go("overview")} onExam={() => go("exam")} />;
   else if (view === "results" && e.history.length) {
     const a = e.history.find((x) => x.n === resultsFor) ?? e.history.at(-1)!;
-    body = <Results gate={gate} attempt={a} onBack={() => go("overview")} onRetake={() => go("exam")} onLesson={() => go("lesson")} />;
+    body = <Results gate={gate} attempt={a} onBack={() => go("overview")} onRetake={() => go("exam")} onLesson={() => go("lesson")} reload={reload} />;
   } else if (view === "exam") {
     if (e.status === "grading") body = <Grading activity={e.activity} />;
     else if (inExam) body = <Runner key={e.open!.n} gate={gate} attempt={e.open!} skew={skew} reload={reload} />;
     else if (!e.open && e.history.length && (gate.status === "passed" || e.history.at(-1)?.passed === false))
-      body = <Results gate={gate} attempt={e.history.at(-1)!} onBack={() => go("overview")} onRetake={() => go("exam")} onLesson={() => go("lesson")} />;
+      body = <Results gate={gate} attempt={e.history.at(-1)!} onBack={() => go("overview")} onRetake={() => go("exam")} onLesson={() => go("lesson")} reload={reload} />;
     else body = <Rules gate={gate} reload={reload} onBack={() => go("overview")} />;
-  } else body = <Overview gate={gate} onExam={() => go("exam")} onLesson={() => go("lesson")} />;
+  } else body = <Overview gate={gate} onExam={() => go("exam")} onLesson={() => go("lesson")} onResults={(n) => { setResultsFor(n); go("results"); }} />;
 
   return (
     <TooltipProvider>

@@ -15,7 +15,7 @@ export function useGate() {
       const g = await fetchGate();
       setGate(g); setError(null); setSkew(Date.parse(g.now) - Date.now());
       const busy = g.status === "analyzing" || g.course.status === "generating" || g.exam.status === "generating" || g.exam.status === "grading"
-        || (g.exam.history.at(-1)?.passed === false && !g.exam.history.at(-1)?.remedialHtml && g.exam.status !== "error");
+        || (g.exam.history.at(-1)?.passed === false && !g.exam.history.at(-1)?.remedialHtml && !g.exam.history.at(-1)?.remedialError && g.exam.status !== "error" && !g.exam.open);
       if (busy) timer.current = window.setTimeout(load, 1500);
       return g;
     } catch (e) {

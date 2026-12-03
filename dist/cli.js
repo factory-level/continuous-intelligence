@@ -10047,9 +10047,16 @@ var init_deeptutor = __esm({
 
 // src/providers/deeptutor.ts
 function deepTutorProvider(dt2, base, p, state, onChange) {
-  async function turn(content) {
+  async function turn(content, fresh = false) {
     const workspace = state.dt?.workspace ?? await dt2.ensureWorkspace(p.repo);
-    const r = await dt2.runTurn(workspace, { capability: "chat", content, sessionId: state.dt?.sessionId || void 0 });
+    const run = (sessionId2) => dt2.runTurn(workspace, { capability: "chat", content, sessionId: sessionId2 });
+    let r;
+    try {
+      r = await run(fresh ? void 0 : state.dt?.sessionId || void 0);
+    } catch (e) {
+      if (fresh || !state.dt?.sessionId || !/exceeds its budget|start a new conversation/i.test(e.message)) throw e;
+      r = await run(void 0);
+    }
     if (!state.dt?.sessionId) {
       state.dt = { workspace, sessionId: r.sessionId, link: dt2.chatLink(workspace, r.sessionId) };
       onChange();
@@ -10093,14 +10100,18 @@ ${clip2(input.diff)}
         return base.gradeFreeText(q2, answer);
       }
     },
-    async generateCourse(_concepts, misses) {
-      const text = await turn(`I didn't pass the assessment yet. These are the answers I got wrong or only partly right, with the grader's feedback:
+    async generateCourse(_concepts, misses, input) {
+      const text = await turn(`I wrote pull request #${p.pr} "${p.title ?? ""}" in ${p.repo} and didn't pass its knowledge assessment yet. These are the answers I got wrong or only partly right, with the grader's feedback:
 
 ` + misses.map((m) => `- Q: ${m.question.prompt}
   My answer: ${m.answer || "(blank)"}
   Feedback: ${m.feedback}`).join("\n") + `
 
-Teach me what I misunderstood, with examples from this PR's code. Don't quiz me.`);
+Teach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me.` + (input?.diff ? `
+
+\`\`\`diff
+${clip2(input.diff)}
+\`\`\`` : ""), true);
       return text + linkLine();
     }
   };
@@ -10786,6 +10797,7 @@ function publicView2(g, o) {
         startedAt: a.startedAt,
         submittedAt: a.submittedAt,
         autoSubmitted: !!a.autoSubmitted,
+        remedialError: a.remedialError,
         shortConcepts: a.shortConcepts?.map((id) => conceptById.get(id)?.title ?? id),
         remedialHtml: a.remedial ? renderMarkdown(a.remedial.replace(/^\s*#{1,2} [^\n]*\n+/, "")) : void 0,
         results: a.graded.map((r) => ({
@@ -11090,6 +11102,7 @@ ${warn}`);
     const exclude = g.exam.attempts.flatMap((a) => a.questions.map((q2) => q2.prompt));
     g.exam.status = "generating";
     g.exam.activity = "Writing your exam from the diff";
+    g.exam.error = void 0;
     store.save(g);
     const exam = await heavy(() => o.exams.generate(examConcepts(g), assessedLevel(g), { diff: g.diff, files: g.files }, exclude));
     g.exam.attempts.push({ n: g.exam.attempts.length + 1, questions: exam.questions, source: exam.source, note: exam.note });
@@ -11105,6 +11118,20 @@ ${warn}`);
     g.exam.practice = g.status !== "owed";
     background(async () => {
       try {
+        const last = g.exam.attempts.at(-1);
+        if (last?.graded && !last.passed && !last.remedial) {
+          g.exam.status = "generating";
+          g.exam.activity = "Writing a lesson on what you missed";
+          store.save(g);
+          const misses = last.graded.filter((r) => r.score < 0.7);
+          try {
+            last.remedial = await heavy(() => prov(g).generateCourse(examConcepts(g), misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })), { diff: g.diff, files: g.files }));
+            delete last.remedialError;
+          } catch (e) {
+            last.remedialError = e.message;
+          }
+          store.save(g);
+        }
         await makeAttempt(g);
       } catch (e) {
         g.exam.status = "error";
@@ -11144,7 +11171,12 @@ ${warn}`);
       }
       g.exam.activity = "Writing a lesson on what you missed";
       store.save(g);
-      attempt.remedial = await heavy(() => prov(g).generateCourse(covered, out.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback }))));
+      try {
+        attempt.remedial = await heavy(() => prov(g).generateCourse(covered, out.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })), { diff: g.diff, files: g.files }));
+      } catch (e) {
+        attempt.remedialError = e.message;
+        log(`${g.repo}#${g.pr} remedial lesson failed: ${attempt.remedialError}`);
+      }
       store.save(g);
       g.exam.activity = "Preparing fresh questions for your retake";
       await makeAttempt(g);

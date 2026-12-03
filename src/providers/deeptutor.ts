@@ -21,9 +21,16 @@ const MAX_DIFF = 40_000;
 const clip = (d: string) => (d.length > MAX_DIFF ? `${d.slice(0, MAX_DIFF)}\n[diff truncated]` : d);
 
 export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<SessionPayload, "repo" | "pr" | "title">, state: { dt?: DeepTutorState }, onChange: () => void): Provider {
-  async function turn(content: string) {
+  /** One chat turn. `fresh` starts a new DeepTutor session (the lesson's session can outgrow DeepTutor's history budget). */
+  async function turn(content: string, fresh = false) {
     const workspace = state.dt?.workspace ?? (await dt.ensureWorkspace(p.repo));
-    const r = await dt.runTurn(workspace, { capability: "chat", content, sessionId: state.dt?.sessionId || undefined });
+    const run = (sessionId?: string) => dt.runTurn(workspace, { capability: "chat", content, sessionId });
+    let r;
+    try { r = await run(fresh ? undefined : state.dt?.sessionId || undefined); }
+    catch (e) {
+      if (fresh || !state.dt?.sessionId || !/exceeds its budget|start a new conversation/i.test((e as Error).message)) throw e;
+      r = await run(undefined);
+    }
     if (!state.dt?.sessionId) { state.dt = { workspace, sessionId: r.sessionId, link: dt.chatLink(workspace, r.sessionId) }; onChange(); }
     return r.text;
   }
@@ -53,10 +60,12 @@ export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<Session
       }
     },
 
-    async generateCourse(_concepts, misses) {
-      const text = await turn(`I didn't pass the assessment yet. These are the answers I got wrong or only partly right, with the grader's feedback:\n\n` +
+    async generateCourse(_concepts, misses, input) {
+      const text = await turn(`I wrote pull request #${p.pr} "${p.title ?? ""}" in ${p.repo} and didn't pass its knowledge assessment yet. ` +
+        `These are the answers I got wrong or only partly right, with the grader's feedback:\n\n` +
         misses.map((m) => `- Q: ${m.question.prompt}\n  My answer: ${m.answer || "(blank)"}\n  Feedback: ${m.feedback}`).join("\n") +
-        `\n\nTeach me what I misunderstood, with examples from this PR's code. Don't quiz me.`);
+        `\n\nTeach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me.` +
+        (input?.diff ? `\n\n\`\`\`diff\n${clip(input.diff)}\n\`\`\`` : ""), true);
       return text + linkLine();
     },
   };

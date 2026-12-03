@@ -33,6 +33,7 @@ export interface ExamAttempt {
   passed?: boolean;
   shortConcepts?: string[];
   remedial?: string;
+  remedialError?: string;
   /** Set when the author presses Begin; questions are hidden until then. */
   startedAt?: string;
   /** startedAt + the level's time limit; the attempt auto-submits here. */

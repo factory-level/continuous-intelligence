@@ -136,3 +136,26 @@ When a PR is opened or updated:
 12. **Currency rule: (b) proven, then refresh.** A concept passed at level ≥ L stays known. Once past DeepTutor's `due_at`, it offers a refresher instead of blocking. A recorded lapse (a wrong practice or review answer) makes it owed again. On a pass, the App posts a `good` review so DeepTutor's spaced-repetition schedule starts.
 
 **Still open:** a GitHub App vs a polling daemon setting commit statuses. The author chose the App direction.
+
+## Weekly learning debt
+
+**Decided 2026-12-11:**
+
+13. **Weekly mode is the default (`gate: weekly`).** An exam on every PR slowed the developer down too much, and a quiz at merge time is the massed, immediate check that does least for retention. In weekly mode, PRs merge freely. Each concept the author still owes becomes a **debt item** on the PR's **learning project** (policy `project`, default `owner/name`; repos that name the same project share one pool), one open item per (learner, project, concept). The author pays the debt off in **one weekly review** at `/review/<project>`, which reuses the exam pipeline and the exam UI. A passed concept is paid and recorded in the ledger exactly as a passed per-PR exam is, so DeepTutor's spaced repetition sees it. A missed concept stays open and comes back in the next session. `gate: per-pr` keeps the original behaviour.
+
+**When it blocks.** The check is green unless the (learner, project) is **blocked**: an open item is past its due date plus grace, or more than `maxDebt` items are open. A PR's own new items never block that PR. Hotfixes, reverts and docs-only PRs merge even while blocked (and still accrue debt), and `learning:exempt` stays the logged break-glass. There is no extra penalty: the moment nothing is overdue and debt is at or under the cap, the project's blocked checks are re-evaluated and turn green. A sweep (every 15 minutes) re-checks open PRs when a project's block state flips on the clock alone.
+
+**Defaults and why** (all in `WEEKLY_DEFAULTS`, each overridable under `weekly:` in the policy; see the README for the full table):
+
+| Setting | Default | Reason |
+|---|---|---|
+| `reviewDay`, `timezone` | Friday, UTC | One fixed weekly slot. Implementation intentions (if-then plans tied to a time) raise goal attainment (d ≈ 0.65). |
+| `minAgeDays` | 2 | Spacing: the first retrieval should come 2–4 days after learning, never at merge time. DeepTutor's own scheduler doesn't count retrievals under ~6 hours apart as durable, and FSRS's first interval after "Good" is ~2.3 days. So an item is due on the first review day at least 2 days after it accrued. |
+| `graceDays` | 7 | Like an error budget: lateness costs most on an item's first review and little after, so a week's grace before blocking. Google's error-budget policy also lifts the freeze as soon as the service is back within budget, which is why unblocking is automatic. |
+| `maxDebt` | 30 | A count cap bounds a binge of merges that the age clock alone would miss. Sized well above one session's capacity, so normal weeks never hit it, and recovery means getting back under the cap, not to zero. |
+| `sessionSize`, `maxNewPerSession` | 12, 8 | Successive relearning: stacks of 6–12 items, each recalled correctly once per session, across several weekly sessions (68% retention at a week vs 26% for three recalls in one session). New items drive session time; re-checks are cheap. Items are interleaved across repos. |
+| `freezesPerFourWeeks`, `maxFreezes`, `freezeDays` | 1, 2, 7 | Emergency reserves raise persistence; people mostly save them. Two banked, like Duolingo's streak freezes. One review slot each. |
+| `warnWithinDays` | 2 | A warning before a block, in the success summary. |
+| `questionsPerConcept` | 3 | DeepTutor's `deep_question` can take minutes (median ~160 s, worst ~700 s), so questions are written ahead at low priority when debt accrues, and the review only generates for gaps. |
+
+**Not done:** risk-ordered sessions (DeepTutor's `forgetting_risk`), size-weighted debt, graduation after three passing weeks, confidence ratings and a mid-week check from the final research report. Sessions are oldest-first, which is also what clears a block fastest.

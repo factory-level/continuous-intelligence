@@ -19,8 +19,18 @@ import type { ExtractedConcept } from "./registry.js";
  *       ├──► not_applicable (bot, not the owner, exempt)  check: neutral
  *       └──► error       (re-run with "Re-evaluate")      check: action_required
  *   any ──► superseded   (a newer commit was pushed)
+ *
+ * Weekly mode (policy `gate: weekly`, the default) never uses owed/passed. Owed concepts become learning debt
+ * on the project (src/app/debt.ts) instead:
+ *   analyzing ──► deferred   (owed concepts added to the weekly review)   check: success
+ *       ├──► satisfied       (nothing new to learn)                      check: success
+ *       └──► blocked         (the project's weekly review is overdue)    check: action_required
+ *   blocked ──(review taken or freeze used: nothing overdue)──► deferred / satisfied
+ *
+ * A weekly review is also stored as a Gate (in <home>/reviews, with `review` set), so it reuses the exam
+ * machinery and the exam UI: owed = the session's concepts, status owed while there is debt to pay.
  */
-export type GateStatus = "analyzing" | "owed" | "satisfied" | "passed" | "not_applicable" | "superseded" | "error";
+export type GateStatus = "analyzing" | "owed" | "satisfied" | "passed" | "not_applicable" | "superseded" | "error" | "deferred" | "blocked";
 export type WorkStatus = "none" | "generating" | "ready" | "grading" | "error";
 
 export interface ExamAttempt {
@@ -82,6 +92,16 @@ export interface Gate {
   course: { status: WorkStatus; lessons: Lesson[]; error?: string };
   exam: { status: WorkStatus; attempts: ExamAttempt[]; activity?: string; error?: string; practice?: boolean };
   dt?: DeepTutorState;
+  /** The PR was closed or merged when last fetched (weekly re-checks skip it). */
+  prClosed?: boolean;
+  /** Weekly mode: the learning project this PR feeds. */
+  project?: string;
+  /** Weekly mode: what this PR added to the project's debt, and why it may merge while the project is blocked. */
+  debt?: { project: string; added: string[]; allowedBy?: string;
+    /** This repo's weekly settings differ from the ones last seen for the project (from another repo's policy, or an older one). */
+    settingsChanged?: { from?: string; changes: string[] } };
+  /** Set on weekly review records only (stored apart from PR gates). */
+  review?: { project: string; learner: string; rechecks: string[] };
   createdAt: string;
   updatedAt: string;
 }

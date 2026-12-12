@@ -13,7 +13,12 @@ export function AppBar({ gate, right }: { gate?: GateView | null; right?: ReactN
           <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground"><ShieldCheck className="size-4" /></span>
           <span className="hidden sm:inline">continuous-intelligence</span>
         </div>
-        {gate && (
+        {gate?.review && (
+          <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+            <span className="text-border">/</span><span className="truncate">Weekly review · {gate.review.project}</span>
+          </span>
+        )}
+        {gate && !gate.review && (
           <a href={prUrl(gate)} target="_blank" rel="noreferrer"
             className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
             <span className="text-border">/</span>

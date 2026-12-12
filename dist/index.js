@@ -27039,7 +27039,33 @@ function levelFromLabels(labels) {
 // src/core/policy.ts
 var STATE_DIR = ".continuous-intelligence";
 var POLICY_FILE = join(STATE_DIR, "policy.yml");
+var WEEKLY_DEFAULTS = Object.freeze({
+  reviewDay: 5,
+  timezone: "UTC",
+  minAgeDays: 2,
+  graceDays: 7,
+  maxDebt: 30,
+  sessionSize: 12,
+  maxNewPerSession: 8,
+  freezesPerFourWeeks: 1,
+  maxFreezes: 2,
+  freezeDays: 7,
+  warnWithinDays: 2,
+  questionsPerConcept: 3,
+  allowedLabels: ["hotfix", "revert"],
+  allowedTitlePrefixes: ['Revert "'],
+  docsPaths: ["**/*.md", "*.md", "docs/**"]
+});
 var DEFAULT_POLICY = { allowExempt: false, minExplanationChars: {} };
+var WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+function validTimezone(tz) {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 function parsePolicy(text) {
   const raw = (0, import_yaml.parse)(text) ?? {};
   const policy = { ...DEFAULT_POLICY, minExplanationChars: {} };
@@ -27061,7 +27087,73 @@ function parsePolicy(text) {
     if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !x.trim())) throw new Error(`policy.${key} must be a glob or a list of globs`);
     if (list.length) policy[key] = list.map((x) => x.trim().replace(/^\.?\//, ""));
   }
+  const warnings = [];
+  if (raw.gate !== void 0) {
+    if (raw.gate === "weekly" || raw.gate === "per-pr") policy.gate = raw.gate;
+    else warnings.push(`gate: must be weekly or per-pr, not "${String(raw.gate)}"; using weekly`);
+  }
+  if (raw.project !== void 0 && raw.project !== null) {
+    if (typeof raw.project === "string" && raw.project.trim()) policy.project = raw.project.trim();
+    else warnings.push("project: must be a non-empty name; using the repository's owner/name");
+  }
+  for (const k of Object.keys(WEEKLY_DEFAULTS)) {
+    if (k in raw) warnings.push(`${k}: belongs under weekly:, so it was ignored`);
+  }
+  if (raw.weekly !== void 0 && raw.weekly !== null) {
+    if (typeof raw.weekly !== "object" || Array.isArray(raw.weekly)) warnings.push("weekly: must be a map of settings; using the defaults");
+    else {
+      const { values, warnings: w } = parseWeekly(raw.weekly);
+      if (Object.keys(values).length) policy.weekly = values;
+      warnings.push(...w);
+    }
+  }
+  if (warnings.length) policy.warnings = warnings;
   return policy;
+}
+var COUNT_MIN = {
+  minAgeDays: 0,
+  graceDays: 0,
+  maxDebt: 1,
+  sessionSize: 1,
+  maxNewPerSession: 1,
+  freezesPerFourWeeks: 0,
+  maxFreezes: 0,
+  freezeDays: 1,
+  warnWithinDays: 0,
+  questionsPerConcept: 1
+};
+function parseWeekly(raw) {
+  const values = {};
+  const warnings = [];
+  const fallback = (k) => {
+    const v = WEEKLY_DEFAULTS[k];
+    return k === "reviewDay" ? WEEKDAYS[v] : Array.isArray(v) ? `[${v.join(", ")}]` : String(v);
+  };
+  for (const [k, v] of Object.entries(raw)) {
+    if (!(k in WEEKLY_DEFAULTS)) {
+      warnings.push(`weekly.${k}: unknown setting, ignored`);
+      continue;
+    }
+    const key = k;
+    const bad = (why) => warnings.push(`weekly.${key}: ${why}; using the default (${fallback(key)})`);
+    if (key === "reviewDay") {
+      const d = WEEKDAYS.indexOf(String(v).toLowerCase());
+      if (d < 0) bad(`"${String(v)}" is not a weekday name`);
+      else values.reviewDay = d;
+    } else if (key === "timezone") {
+      if (typeof v !== "string" || !validTimezone(v)) bad(`"${String(v)}" is not a known timezone`);
+      else values.timezone = v;
+    } else if (key === "allowedLabels" || key === "allowedTitlePrefixes" || key === "docsPaths") {
+      const list = typeof v === "string" ? [v] : v;
+      if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !x.trim())) bad("must be a string or a list of strings");
+      else values[key] = list.map((x) => key === "allowedTitlePrefixes" ? x : x.trim());
+    } else {
+      const min = COUNT_MIN[key] ?? 0;
+      if (typeof v !== "number" || !Number.isInteger(v) || v < min) bad(`must be a whole number of at least ${min}, not ${JSON.stringify(v)}`);
+      else values[key] = v;
+    }
+  }
+  return { values, warnings };
 }
 function loadPolicy(repoRoot) {
   const path = join(repoRoot, POLICY_FILE);

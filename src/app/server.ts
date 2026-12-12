@@ -207,7 +207,7 @@ export function createApp(o: AppOptions) {
     const done = (conclusion: CheckRunInput["conclusion"], title: string, summary: string): Partial<CheckRunInput> =>
       ({ status: "completed", conclusion, details_url: link(g), output: { title: title.slice(0, 250), summary: summary + policyWarnings } ,
         actions: [{ label: "Re-evaluate", identifier: "reevaluate", description: "Check again what you already know" }] });
-    if (g.debt && ["deferred", "blocked", "satisfied"].includes(g.status)) return weeklyCheck(g, done, warn, details);
+    if (g.debt && ["deferred", "blocked", "satisfied", "error"].includes(g.status)) return weeklyCheck(g, done, warn, details);
     switch (g.status) {
       case "analyzing": return { status: "in_progress", details_url: link(g), output: { title: "Reading your changes…", summary: "This takes about a minute." } };
       case "owed": return done("action_required", "Take a short exam to merge",
@@ -227,20 +227,29 @@ export function createApp(o: AppOptions) {
     const f = debts.find(d.project, g.author);
     // The settings of the repo whose PR this is, even when another repo in the project says otherwise.
     const c = cadenceOf(g.policy);
-    const s = f ? standing(f, c, clock()) : undefined;
+    const now = clock();
+    const s = f ? standing(f, c, now) : undefined;
     const reviewUrl = reviewLink(d.project, g.author);
     const n = (k: number) => `${k} concept${k === 1 ? "" : "s"}`;
     const day = (t: number) => shortDate(localDate(t, c.timezone));
     const lastDay = (iso: string) => day(Date.parse(iso) - 1);
     const debtLine = !s?.open ? "" : `Open debt ${s.open}/${s.maxDebt}; ${s.dueSoon} due ${shortDate(s.nextDue!)}.`;
     const warning = s?.warn && !s.blocked && s.blocksAt ? `\n\n> ⏰ ${debtLine.replace(/\.$/, "")}: blocks after ${lastDay(s.blocksAt)} if unpaid. [Take the review](${reviewUrl}).` : "";
-    if (g.status === "blocked" && s) {
+    // Weekly mode never blocks a PR because its own analysis failed: no debt is recorded for this push, and the next
+    // push or Re-evaluate tries again. Only a project that is already blocked still blocks it, as it would any PR.
+    const failed = g.status === "error";
+    const errorNote = failed ? `\n\n> ⚠️ This pull request couldn't be analysed, so no learning debt was recorded for this push. Push again or click **Re-evaluate** to retry.\n>\n> \`${(g.error ?? "unknown error").replace(/`/g, "'").slice(0, 500)}\`` : "";
+    const blocked = g.status === "blocked" || (failed && !!f && !d.allowedBy
+      && standing({ ...f, items: f.items.filter((i) => !(i.repo === g.repo && i.pr === g.pr) || instants(i.dueDate, c).blockAt <= now) }, c, now).blocked);
+    if (blocked && s) {
       const why = s.overdue
         ? `Weekly review overdue for **${d.project}**: ${n(s.overdue)}, oldest from ${day(Date.parse(s.oldest!))}.`
         : `Learning debt for **${d.project}** is over its cap: ${s.open} of at most ${s.maxDebt} concepts open, oldest from ${day(Date.parse(s.oldest!))}.`;
       return done("action_required", "Weekly review overdue. Take the review to merge",
-        `${why} **[Take the review](${reviewUrl})** to unblock; this check turns green by itself once ${s.overdue ? "nothing is overdue" : `open debt is ${s.maxDebt} or fewer`}.\n\nPull requests labelled ${c.allowedLabels.map((l) => `\`${l}\``).join(" or ")}, reverts and docs-only changes still merge.${settingsNote(g)}\n${warn}${details}`);
+        `${why} **[Take the review](${reviewUrl})** to unblock; this check turns green by itself once ${s.overdue ? "nothing is overdue" : `open debt is ${s.maxDebt} or fewer`}.\n\nPull requests labelled ${c.allowedLabels.map((l) => `\`${l}\``).join(" or ")}, reverts and docs-only changes still merge.${settingsNote(g)}${errorNote}\n${warn}${failed ? "" : details}`);
     }
+    if (failed) return done("success", "Analysis failed. Ready to merge",
+      `No learning debt was recorded for this push: the analysis failed.${errorNote}${s?.open ? `\n\nOpen debt for **${d.project}**: ${s.open}.` : ""}${warning}\n\n[Open the weekly review](${reviewUrl})\n${warn}`);
     const added = d.added.length;
     const owedHere = g.concepts.filter((x) => g.owed.includes(x.id));
     const due = f && added ? f.items.find((i) => i.status === "open" && d.added.includes(i.concept))?.dueDate : undefined;
@@ -303,7 +312,15 @@ export function createApp(o: AppOptions) {
       if (!g.concepts.length) throw new Error("no concepts were extracted from the diff");
       await reckon(g);
     } catch (e) {
-      g.status = "error"; g.error = (e as Error).message; save(g); log(`${g.repo}#${g.pr} error: ${g.error}`);
+      g.status = "error"; g.error = (e as Error).message;
+      // Weekly mode: the check doesn't block on this (see weeklyCheck), but it still follows the project's block state.
+      if (gateMode(g.policy) === "weekly") {
+        const project = projectOf(g.policy, g.repo);
+        g.project = project;
+        g.debt = { project, added: g.debt?.project === project ? g.debt.added : [],
+          allowedBy: alwaysAllowed({ labels: g.labels, title: g.title, files: [...g.files, ...(g.skipped ?? [])] }, cadenceOf(g.policy)) };
+      } else { g.project = undefined; g.debt = undefined; }
+      save(g); log(`${g.repo}#${g.pr} error: ${g.error}`);
       await pushCheck(g);
     }
   }
@@ -676,6 +693,10 @@ export function createApp(o: AppOptions) {
     const gates = store.all().filter((g) => g.project === project && g.author.toLowerCase() === learner.toLowerCase() && want.includes(g.status)
       && !g.prClosed && !(s.blocked && g.debt?.allowedBy));
     for (const g of gates) enqueue(`${g.repo}#${g.pr}`, () => syncPull(g.installationId, g.repo, g.pr));
+    // A failed analysis isn't retried here (that waits for a push or Re-evaluate); its check just follows the block.
+    for (const g of store.all().filter((x) => x.project === project && x.status === "error" && x.debt && !x.prClosed && x.author.toLowerCase() === learner.toLowerCase())) {
+      enqueue(`${g.repo}#${g.pr}`, () => pushCheck(g));
+    }
   }
 
   /** Runs on a timer: re-checks projects whose block state flipped, and starts writing the review when items come due. */

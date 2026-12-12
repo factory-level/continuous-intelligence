@@ -280,6 +280,46 @@ describe("weekly learning debt (default mode)", () => {
     expect(g.exam.attempts.at(-1)!.startedAt).toBeUndefined();
   });
 
+  it("never blocks on an analysis error in weekly mode, unless the project is already blocked; per-pr still blocks", async () => {
+    const w = await world();
+    const real = w.app.options.extractor;
+    const failing = { name: "broken", extract: async () => { throw new Error("extractor exploded"); } };
+    await w.repo("example/web");
+    await w.repo("example/strict", "gate: per-pr\n");
+
+    w.app.options.extractor = failing;
+    const n = await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    let c = await w.check("example/web", n);
+    expect(c.conclusion).toBe("success");
+    expect(c.mergeable).toBe(true);
+    expect(c.title).toBe("Analysis failed. Ready to merge");
+    expect(c.summary).toContain("No learning debt was recorded for this push");
+    expect(c.summary).toContain("extractor exploded");
+    expect(w.gateFor("example/web", n).status).toBe("error");
+    expect(w.app.debts.find("example/web", OWNER)?.items ?? []).toHaveLength(0);
+
+    // per-pr is unchanged: an error still needs a re-evaluate.
+    const strict = await w.pr("example/strict", { title: "OAuth", diff: OAUTH });
+    expect((await w.check("example/strict", strict)).conclusion).toBe("action_required");
+
+    // Re-evaluate retries the analysis, and debt is recorded this time.
+    w.app.options.extractor = real;
+    await w.ctl(`repos/example/web/pulls/${n}/rerun`, { kind: "requested_action" }); await w.app.idle();
+    expect((await w.check("example/web", n)).conclusion).toBe("success");
+    expect(w.gateFor("example/web", n).status).toBe("deferred");
+    expect(w.debt("example/web").items.length).toBeGreaterThan(0);
+
+    // In a blocked project an error still blocks, like any other PR there.
+    w.clock.now = at("2026-12-21T09:00:00Z");
+    w.app.options.extractor = failing;
+    const late = await w.pr("example/web", { title: "Accounts", diff: ACCOUNTS });
+    c = await w.check("example/web", late);
+    expect(c.conclusion).toBe("action_required");
+    expect(c.summary).toMatch(/^Weekly review overdue for \*\*example\/web\*\*/);
+    expect(c.summary).toContain("extractor exploded");
+    w.app.options.extractor = real;
+  });
+
   it("keeps the review owner-only", async () => {
     const w = await world();
     await w.repo("example/web");

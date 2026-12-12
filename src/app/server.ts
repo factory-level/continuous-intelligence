@@ -255,7 +255,7 @@ export function createApp(o: AppOptions) {
     const due = f && added ? f.items.find((i) => i.status === "open" && d.added.includes(i.concept))?.dueDate : undefined;
     const head = added ? `${n(added)} added to this week's review for **${d.project}**${due ? ` (due ${shortDate(due)})` : ""}. Open debt: ${s?.open ?? added}.`
       : owedHere.length ? `${owedHere.length === 1 ? "This concept is" : "These concepts are"} already in your weekly review for **${d.project}**. Open debt: ${s?.open ?? 0}.`
-      : `You've already passed exams on the ideas in this pull request.${s?.open ? ` Open debt for **${d.project}**: ${s.open}.` : ""}`;
+      : `${g.concepts.length ? "You've already passed exams on the ideas in this pull request." : "This pull request doesn't use any ideas to learn."}${s?.open ? ` Open debt for **${d.project}**: ${s.open}.` : ""}`;
     const allowed = d.allowedBy ? `\n\nThe weekly review for **${d.project}** is overdue, but this pull request merges anyway because ${d.allowedBy}. Its concepts still count as debt.` : "";
     const topics = owedHere.length ? `\n\n${owedHere.map((x) => `- ${x.title}`).join("\n")}` : "";
     const changed = settingsNote(g);
@@ -309,7 +309,8 @@ export function createApp(o: AppOptions) {
           : `No exam needed: this pull request only changes files outside the examined paths (${names || "no files"}).`, "paths");
       }
       if (!g.concepts.length) g.concepts = await extractCached(g);
-      if (!g.concepts.length) throw new Error("no concepts were extracted from the diff");
+      // Weekly mode: a change with no concepts (a typo, docs) simply has nothing to learn; the project's block still applies.
+      if (!g.concepts.length && gateMode(g.policy) !== "weekly") throw new Error("no concepts were extracted from the diff");
       await reckon(g);
     } catch (e) {
       g.status = "error"; g.error = (e as Error).message;

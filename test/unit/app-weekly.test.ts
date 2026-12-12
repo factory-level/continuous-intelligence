@@ -322,6 +322,33 @@ describe("weekly learning debt (default mode)", () => {
     w.app.options.extractor = real;
   });
 
+  it("treats a diff with no concepts as nothing to learn in weekly mode, not as a failed analysis", async () => {
+    const w = await world();
+    const real = w.app.options.extractor;
+    await w.repo("example/web");
+    await w.repo("example/strict", "gate: per-pr\n");
+    await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    w.app.options.extractor = { name: "empty", extract: async () => [] };
+    const n = await w.pr("example/web", { title: "Typo", diff: README });
+    let c = await w.check("example/web", n);
+    expect(c.conclusion).toBe("success");
+    expect(c.title).toBe("Nothing new to learn. Ready to merge");
+    expect(w.gateFor("example/web", n).status).toBe("satisfied");
+    expect(c.summary).toMatch(/^This pull request doesn't use any ideas to learn\. Open debt for \*\*example\/web\*\*: \d+\./);
+    // per-pr is unchanged: no concepts is still an error there.
+    const strict = await w.pr("example/strict", { title: "Typo", diff: README });
+    expect(w.gateFor("example/strict", strict).status).toBe("error");
+    // While the project is blocked, a docs-only PR merges by the docs rule and says so.
+    w.clock.now = at("2026-12-21T09:00:00Z");
+    const docs = await w.pr("example/web", { title: "More docs", diff: README.replace("+new", "+newer") });
+    c = await w.check("example/web", docs);
+    expect(c.conclusion).toBe("success");
+    expect(c.summary).toContain("merges anyway because it only changes docs");
+    const code = await w.pr("example/web", { title: "Code", diff: OAUTH.replace("oauth.ts", "oauth2.ts") });
+    expect((await w.check("example/web", code)).conclusion).toBe("action_required"); // no concepts, but not docs: the block holds
+    w.app.options.extractor = real;
+  });
+
   it("keeps the review owner-only", async () => {
     const w = await world();
     await w.repo("example/web");

@@ -343,10 +343,15 @@ cd web && npm run dev    # exam UI with hot reload; proxies /api to an App on :7
 Live end-to-end tests need DeepTutor running and use your Claude subscription:
 
 ```bash
-npm run test:e2e:app     # the App against fake GitHub, three repos, one DeepTutor
-npm run test:e2e         # Action mode: two repos, one DeepTutor
-npm run test:act         # Action mode under act (offline scenarios)
+npm run test:e2e:app         # per-PR mode: the App against fake GitHub, three repos, one DeepTutor
+npm run test:e2e:app:weekly  # weekly mode: debt across two repos, a block, a freeze, the review (about 2 minutes)
+npm run test:e2e             # Action mode: two repos, one DeepTutor
+npm run test:act             # Action mode under act (offline scenarios)
 ```
+
+If DeepTutor's data isn't in this checkout's `deploy/deeptutor/data` (for example, in a git worktree), set `CI_DEEPTUTOR_WORKSPACES` to the host folder mounted at `/workspace`.
+
+The weekly e2e moves time with a **test-only clock**: it starts the App with `--test-clock-file <file>`, and the App adds the number of days in that file to the real time for learning-debt dates, re-reading it on every call (`src/dev/test-clock.ts`). Exam deadlines keep the real clock. The flag isn't in `--help`, the App prints a warning whenever it's set, and production never passes it. The e2e also prints how long DeepTutor took to write each concept's questions.
 
 Layout:
 - `src/app/` holds the GitHub App: webhook handling, gates, exams and grading.

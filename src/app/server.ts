@@ -400,7 +400,11 @@ export function createApp(o: AppOptions) {
       for (let round = 0; round < 3 && item.status === "open" && (item.questions?.length ?? 0) < want; round++) {
         try {
           const have = item.questions ?? [];
-          const exam = await heavy(() => o.exams.generate([concept], item.level, { diff: g.diff, files: g.files }, have.map((q) => q.prompt)), "low");
+          let started = 0;
+          const exam = await heavy(() => { started = Date.now(); return o.exams.generate([concept], item.level, { diff: g.diff, files: g.files }, have.map((q) => q.prompt)); }, "low");
+          const ms = Date.now() - started; // time generating, not time queued
+          item.questionsMs = (item.questionsMs ?? 0) + ms;
+          log(`${f.project}: wrote ${exam.questions.length} questions ahead for ${item.concept} in ${(ms / 1000).toFixed(1)}s (${exam.source})`);
           const prompts = new Set(have.map((q) => q.prompt)), ids = new Set(have.map((q) => q.id));
           const fresh = exam.questions.filter((q) => !prompts.has(q.prompt)).map((q) => (ids.has(q.id) ? { ...q, id: `${q.id}-${round + 1}` } : q));
           if (!fresh.length) break; // the generator has nothing new to offer

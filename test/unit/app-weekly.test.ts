@@ -97,6 +97,8 @@ describe("weekly learning debt (default mode)", () => {
     expect(f.items.every((i) => i.status === "open" && i.dueDate === "2026-12-11" && i.repo === "example/web" && i.pr === n)).toBe(true);
     // Questions were generated in the background, after the check, for each new item.
     expect(f.items.every((i) => i.questions!.length >= 3 && i.questionsLevel === "medium")).toBe(true);
+    // How long it took, for tuning questionsPerConcept.
+    expect(f.items.every((i) => typeof i.questionsMs === "number" && i.questionsMs >= 0)).toBe(true);
   });
 
   it("dedupes: a concept already in the review is not added again", async () => {

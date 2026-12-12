@@ -126,7 +126,8 @@ try {
   check("demo-app: retake passes", r.h.passed, `score ${Math.round(r.h.score * 100)}%, from ${r.source}`);
   ms = await waitCheck("example/demo-app", 1, (x) => x.conclusion === "success", "success");
   check("demo-app: check success → PR mergeable", ms.mergeable, ms.required[0].title);
-  const passedA = (await view(A)).concepts.filter((c) => c.owed).map((c) => c.id);
+  // After the pass the page marks these passedHere (no longer owed).
+  const passedA = (await view(A)).concepts.filter((c) => c.owed || c.passedHere).map((c) => c.id);
 
   // Ledger: one DeepTutor learner workspace, concept-tagged passes on DeepTutor's review schedule.
   const regs = await dt("/api/settings/workspace/registrations");

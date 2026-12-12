@@ -2,14 +2,18 @@
 
 **`continuous-intelligence`**: a required pull-request check that you can only pass by showing you understand the code you're merging.
 
-Unit tests check that code is correct. Security scans check that it's safe. continuous-intelligence checks that **the person merging it understands it**. You can vibe-code a whole feature, but before it merges you take a short exam on the ideas it depends on. The exam is written from your own diff. Your learning is tracked in a self-hosted [DeepTutor](https://github.com/HKUDS/DeepTutor), and the language model is your own Claude subscription.
+Unit tests check that code is correct. Security scans check that it's safe. continuous-intelligence checks that **the person merging it understands it**. You can vibe-code a whole feature and merge it. The new ideas it depends on become **learning debt** on your project, and you pay that off in **one weekly review**: an exam written from your own diffs. Only when the review is overdue does the check block, and only in that project. Your learning is tracked in a self-hosted [DeepTutor](https://github.com/HKUDS/DeepTutor), and the language model is your own Claude subscription.
 
 ```
 ✓ Unit tests                Passed
-✓ Type checking             Passed
-✗ continuous-intelligence   Take a short exam to merge   Details →
-  Merging is blocked
+✓ continuous-intelligence   Added to your weekly review. Ready to merge          Details →
+    3 concepts added to this week's review for platform (due Fri 18 Dec). Open debt: 9.
+
+✗ continuous-intelligence   Weekly review overdue. Take the review to merge      Details →
+    Weekly review overdue for platform: 4 concepts, oldest from Mon 7 Dec.
 ```
+
+Prefer the strict version, an exam before every merge? Set `gate: per-pr` in the policy (see [Gate modes](#gate-modes)).
 
 <p align="center">
   <img src="docs/screenshots/review-1-overview-passed.png" width="32%" alt="Overview: the topics this pull request uses">
@@ -49,6 +53,16 @@ PR opened / pushed ──webhook──► continuous-intelligence App ──► 
    pass ──► recorded in DeepTutor (spaced review starts) ──► check turns green ──► PR can merge
 ```
 
+In the default **weekly** mode, the exam moves out of the PR:
+
+```
+PR ──► concepts you haven't proven ──► learning debt on the PR's project ──► check: success ("added to this week's review")
+       weekly review at /review/<project> ──► pass a concept: paid + recorded in DeepTutor · miss it: stays open
+       debt past its due date + 7 days' grace, or more than 30 open ──► the project's PRs: action_required, until it isn't
+```
+
+- **PRs never wait on their own new concepts.** They go into the week's review, due on the first review day (Friday by default) at least 2 days after the merge.
+- **Blocking is rare and lifts by itself.** The project blocks only when debt is a week past due or piles up past the cap. Hotfixes, reverts and docs-only PRs still merge. Pay the overdue items (or spend a freeze) and the blocked checks turn green without any other step.
 - **Only new ideas are examined.** Once you've proven a concept in any repository, it counts everywhere. If a PR only uses ideas you already know, the check goes green straight away, and the exam becomes optional practice.
 - **Knowledge stays current.** DeepTutor schedules reviews. When a concept is due, you get an optional refresher, not a block. If you rate it "again" in DeepTutor's practice mode, it has to be proven again.
 - **A real exam.** Questions come one at a time. Multiple-choice questions are graded instantly. Written answers are graded by DeepTutor's AI judge against a rubric. The time limit is enforced on the server (10, 20 or 30 minutes by level), and whatever you've written is submitted automatically when time runs out.
@@ -173,7 +187,7 @@ Each flag has an environment-variable equivalent: `CI_APP_ID`, `CI_APP_PRIVATE_K
 2. **Require the check.** Go to *Settings → Rules → Rulesets → New branch ruleset*, target your default branch, enable *Require status checks to pass*, and add **`continuous-intelligence`** with the App as its source. Pinning the check to the App means no workflow can fake it.
 3. **Optional:** add a level label to a PR (`learning:light`, `learning:medium`, `learning:comprehensive`), and add a policy file (see [Configuration](#configuration)).
 
-Open a pull request. Within about a minute the check reads **"Take a short exam to merge"**, and its **Details** link opens the exam.
+Open a pull request. Within about a minute the check reads **"Added to your weekly review. Ready to merge"**, and its **Details** link opens your weekly review for the project. (With `gate: per-pr` it reads **"Take a short exam to merge"** and links to that PR's exam.)
 
 ### 7. Keep it running (systemd)
 
@@ -220,6 +234,44 @@ loginctl enable-linger "$USER"     # keep user services running when you're logg
 
 ## Configuration
 
+### Gate modes
+
+| `gate:` | The check on a PR | Where you take the exam |
+|---|---|---|
+| `weekly` (default) | Success; owed concepts are added to the project's learning debt. Action required only while the project's review is overdue | `/review/<project>`, once a week, across all the project's repos |
+| `per-pr` | Action required until you pass this PR's exam (the original behaviour) | The check's Details link, before each merge |
+
+### Weekly learning debt
+
+- **Learning project.** `project: <name>` in the policy (default: the repo's `owner/name`). Repos that name the same project share one debt pool and one review.
+- **Debt items.** One open item per (you, project, concept), so the same idea from three PRs is reviewed once.
+- **Taking the review.** Open `http://<app>/review/<project>` (every weekly check links there). The page starts preparing the session as soon as it opens, from questions written ahead in the background when each PR came in. A session covers at most 12 concepts, oldest first, at most 8 of them new, mixed across repos, with any remaining slots used for spaced re-checks of concepts you paid earlier that DeepTutor says are due. A concept you pass is paid and recorded in DeepTutor exactly as a passed per-PR exam is. A concept you miss stays open and comes back in the next session, which is prepared straight away.
+- **Blocked?** The check says why and links to the review. Pay the overdue concepts, or press **Push every due date back a week** on the review page to spend a freeze (`POST /api/review/<project>/freeze`). Either way, the project's blocked PRs re-check themselves.
+- **Owner-only.** In personal mode (`--owner`) the review belongs to the owner. Without `--owner`, add `?learner=<login>`.
+- **See where you stand:** `continuous-intelligence debt status [--project <name>] [--json]` prints each project's effective settings, open and overdue counts, next due date, freezes left and whether it is blocked. It reads the App's data and changes nothing.
+
+Every number is a setting. Put overrides under `weekly:` in the policy file; anything left out takes its default from `WEEKLY_DEFAULTS` in [`src/core/policy.ts`](src/core/policy.ts). A bad value or an unknown key never breaks the check: that setting falls back to its default, and the check summary names the key. When repos in one project disagree, each PR uses its own repo's settings, and its summary says what differs from the settings last seen for the project.
+
+| Setting | Default | Why |
+|---|---|---|
+| `reviewDay` | `friday` | One fixed weekly slot; a fixed time and place is what makes a habit stick. |
+| `timezone` | `UTC` | Days, due dates and deadlines are counted in this IANA timezone. |
+| `minAgeDays` | `2` | The first review should come 2–4 days after learning, never at merge time; a Thursday merge is due eight days later, not the next day. |
+| `graceDays` | `7` | A week past the due day before anything blocks, like an error budget: lateness costs little once an item has had its first review. |
+| `maxDebt` | `30` | The project also blocks while more than this many concepts are open, so a binge of merges can't outrun the reviews. |
+| `sessionSize` | `12` | Most concepts in one session: about 20 minutes. |
+| `maxNewPerSession` | `8` | Most debt items in one session; the rest of the slots go to spaced re-checks, which are quick. |
+| `freezesPerFourWeeks` | `1` | Slack keeps people going: one emergency reserve a month. |
+| `maxFreezes` | `2` | Freezes bank up to this many, and no more. |
+| `freezeDays` | `7` | A freeze pushes every open item's due date back this many days: one review slot. |
+| `warnWithinDays` | `2` | Success summaries warn this many days before an item is due ("Open debt 9/30; 3 due Fri 18 Dec: blocks after Fri 25 Dec if unpaid"). |
+| `questionsPerConcept` | `3` | Questions written ahead for each new concept (at least one exam's worth at its level), so the review never waits minutes on DeepTutor. |
+| `allowedLabels` | `[hotfix, revert]` | PRs with these labels merge even while the project is blocked. They still add debt. |
+| `allowedTitlePrefixes` | `['Revert "']` | GitHub's revert PRs merge even while blocked. |
+| `docsPaths` | `["**/*.md", "*.md", "docs/**"]` | A PR whose changed files all match these globs is docs-only and merges even while blocked. |
+
+The existing `learning:exempt` label (with `allowExempt: true`) remains the logged break-glass bypass in both modes.
+
 ### Levels
 
 Set the level with a PR label. Without a label, the policy's `defaultLevel` applies, or `medium` if there's none.
@@ -238,6 +290,12 @@ Raising a PR's level reopens concepts that were proven only at a lower level.
 `.continuous-intelligence/policy.yml` is read from the **base** branch, so a PR can't loosen its own rules.
 
 ```yaml
+gate: weekly                       # weekly (default) or per-pr
+project: platform                  # learning project; repos with the same name share debt (default: owner/name)
+weekly:                            # weekly-mode settings; see the table above for every key
+  reviewDay: friday
+  timezone: Europe/London
+  maxDebt: 20
 allowExempt: false                 # honor the learning:exempt label
 defaultLevel: medium               # level when a PR has no learning label
 minExplanationChars:               # override the minimum written-answer length per level
@@ -291,7 +349,8 @@ npm run test:act         # Action mode under act (offline scenarios)
 
 Layout:
 - `src/app/` holds the GitHub App: webhook handling, gates, exams and grading.
-- `src/core/` holds the levels, policy and path filters.
+- `src/app/debt.ts` holds weekly learning debt: due dates, blocking, freezes, review sessions and the debt files (`<home>/debt/<project>/<learner>.json`).
+- `src/core/` holds the levels, policy (including `WEEKLY_DEFAULTS`) and path filters.
 - `src/providers/` and `src/tutor/` hold the Claude and DeepTutor integrations.
 - `web/` is the exam UI (React, Tailwind and shadcn/ui; see [DESIGN.md](DESIGN.md)).
 - `deploy/deeptutor/` is the DeepTutor deployment.

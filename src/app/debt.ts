@@ -90,7 +90,7 @@ export function zonedMidnight(date: string, tz: string) {
 }
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
-/** The first review day at least minAgeDays after the item accrued: never the day of the merge, and a Thursday merge waits for the next Friday but one. */
+/** The first review day at least minAgeDays after the item accrued, never the day of the merge. A Thursday merge is due the Friday of the following week, not the next day. */
 export function dueDate(accruedMs: number, c: Cadence): string {
   const earliest = addDays(localDate(accruedMs, c.timezone), c.minAgeDays);
   return addDays(earliest, (c.reviewDay - weekday(earliest) + 7) % 7);

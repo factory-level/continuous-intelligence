@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const DT_API = process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001";
-const WORKSPACES = join(ROOT, "deploy/deeptutor/data/user/workspace");
+const WORKSPACES = process.env.CI_DEEPTUTOR_WORKSPACES ?? join(ROOT, "deploy/deeptutor/data/user/workspace");
 const APP_PORT = 7430, GH_PORT = 7431, APP_ID = "777", SECRET = `whsec-${Date.now()}`;
 const OWNER = process.env.CI_E2E_LEARNER ?? `e2e-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
 const APP = `http://127.0.0.1:${APP_PORT}`, GH = `http://127.0.0.1:${GH_PORT}`;
@@ -33,6 +33,8 @@ const asDiff = (path, file) => `diff --git a/${path} b/${path}\nnew file mode 10
   readFileSync(join(ROOT, file), "utf8").split("\n").map((l) => `+${l}`).join("\n") + "\n";
 const OAUTH = asDiff("src/auth/oauth.ts", "test/act/fixtures/demo-app/src/auth/oauth.ts");
 const SSO = asDiff("src/auth/sso.ts", "test/e2e/fixtures/admin-portal/src/auth/sso.ts");
+// This script proves the per-PR gate (an exam before each merge); weekly mode is covered offline in test/unit/app-weekly.test.ts.
+const PER_PR = { ".continuous-intelligence/policy.yml": "gate: per-pr\n" };
 
 // ---------- processes ----------
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
@@ -104,7 +106,7 @@ try {
 
   // 1. demo-app: blocked → course → fail → remedial → retake → pass → mergeable
   console.log("\n== 1. example/demo-app: OAuth PR");
-  await ctl("repos", { fullName: "example/demo-app", requireCheck: "continuous-intelligence" });
+  await ctl("repos", { fullName: "example/demo-app", requireCheck: "continuous-intelligence", files: PER_PR });
   await ctl("repos/example/demo-app/pulls", { title: "Implement OAuth authentication", author: OWNER, diff: OAUTH, labels: ["learning:medium"] });
   let ms = await waitCheck("example/demo-app", 1, settled, "analysis");
   const A = idFromState(ms);
@@ -137,7 +139,7 @@ try {
 
   // 2. admin-portal: only new concepts owed
   console.log("\n== 2. example/admin-portal: SSO PR (overlaps OAuth)");
-  await ctl("repos", { fullName: "example/admin-portal", requireCheck: "continuous-intelligence" });
+  await ctl("repos", { fullName: "example/admin-portal", requireCheck: "continuous-intelligence", files: PER_PR });
   await ctl("repos/example/admin-portal/pulls", { title: "Add SSO login to the admin portal", author: OWNER, diff: SSO, labels: ["learning:medium"] });
   ms = await waitCheck("example/admin-portal", 1, settled, "analysis");
   const B = idFromState(ms);
@@ -157,7 +159,7 @@ try {
 
   // 3. ops-console: identical OAuth code → everything known → green at once
   console.log("\n== 3. example/ops-console: same OAuth code, third repo");
-  await ctl("repos", { fullName: "example/ops-console", requireCheck: "continuous-intelligence" });
+  await ctl("repos", { fullName: "example/ops-console", requireCheck: "continuous-intelligence", files: PER_PR });
   await ctl("repos/example/ops-console/pulls", { title: "Reuse the OAuth login", author: OWNER, diff: OAUTH, labels: ["learning:medium"] });
   ms = await waitCheck("example/ops-console", 1, settled, "analysis");
   const C = idFromState(ms);

@@ -404,6 +404,8 @@ export function createApp(o: AppOptions) {
   async function syncPull(installationId: number, repo: string, n: number, opts: { reanalyze?: boolean } = {}) {
     const client = o.github.forInstallation(installationId);
     const pull = await client.pull(repo, n);
+    // Closed and merged PRs are remembered, so re-checking a project after its review doesn't fetch them again.
+    for (const x of store.forPr(repo, n)) if (!!x.prClosed !== (pull.state !== "open")) { x.prClosed = pull.state !== "open" || undefined; save(x); }
     if (pull.state !== "open") return;
     for (const old of store.forPr(repo, n)) {
       if (old.headSha !== pull.headSha && old.status !== "superseded") { old.status = "superseded"; old.reason = `superseded by ${pull.headSha.slice(0, 7)}`; save(old); }
@@ -672,7 +674,7 @@ export function createApp(o: AppOptions) {
     f.blocked = s.blocked; debts.save(f);
     const want = s.blocked ? ["deferred", "satisfied"] : ["blocked"];
     const gates = store.all().filter((g) => g.project === project && g.author.toLowerCase() === learner.toLowerCase() && want.includes(g.status)
-      && !(s.blocked && g.debt?.allowedBy));
+      && !g.prClosed && !(s.blocked && g.debt?.allowedBy));
     for (const g of gates) enqueue(`${g.repo}#${g.pr}`, () => syncPull(g.installationId, g.repo, g.pr));
   }
 
@@ -683,7 +685,8 @@ export function createApp(o: AppOptions) {
       const c = f.cadence ?? WEEKLY_DEFAULTS;
       const s = standing(f, c, now);
       if (s.blocked !== !!f.blocked) await resync(f.project, f.learner);
-      if (s.warn && f.reviewId) { const g = reviews.get(f.reviewId); if (g && !reviewBusy(g)) await prepareReview(g); }
+      // Items coming due: have the session's exam ready before the learner opens the page.
+      if (s.warn && s.open) { const g = reviewFor(f.project, f.learner); if (!reviewBusy(g)) await prepareReview(g); }
     }
   }
 

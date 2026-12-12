@@ -92,6 +92,8 @@ export interface Gate {
   course: { status: WorkStatus; lessons: Lesson[]; error?: string };
   exam: { status: WorkStatus; attempts: ExamAttempt[]; activity?: string; error?: string; practice?: boolean };
   dt?: DeepTutorState;
+  /** The PR was closed or merged when last fetched (weekly re-checks skip it). */
+  prClosed?: boolean;
   /** Weekly mode: the learning project this PR feeds. */
   project?: string;
   /** Weekly mode: what this PR added to the project's debt, and why it may merge while the project is blocked. */

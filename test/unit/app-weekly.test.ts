@@ -266,6 +266,20 @@ describe("weekly learning debt (default mode)", () => {
     expect(c.summary).toContain("weekly.colour: unknown setting, ignored");
   });
 
+  it("has the review's exam ready before the learner opens it, once items come due", async () => {
+    const w = await world();
+    await w.repo("example/web");
+    await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    await w.app.sweep(); await w.app.idle();
+    expect(w.debt("example/web").reviewId).toBeUndefined(); // not due for days: nothing prepared
+    w.clock.now = at("2026-12-10T09:00:00Z"); // due Fri 11 Dec, within warnWithinDays
+    await w.app.sweep(); await w.app.idle();
+    const g = w.reviewGate("example/web");
+    expect(g.exam.status).toBe("ready");
+    expect(g.exam.attempts.at(-1)!.source).toMatch(/written ahead/);
+    expect(g.exam.attempts.at(-1)!.startedAt).toBeUndefined();
+  });
+
   it("keeps the review owner-only", async () => {
     const w = await world();
     await w.repo("example/web");

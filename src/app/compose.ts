@@ -17,12 +17,15 @@ export interface ComposeOptions {
   ledger?: Ledger;
   /** Overrides each level's exam time limit (tests and demos). */
   timeLimitMs?: number;
+  /** Clock for learning-debt dates, and the sweep interval (0 = off); both for tests. */
+  now?: () => number;
+  sweepMs?: number;
   log?: (m: string) => void;
 }
 
 export function composeApp(c: ComposeOptions) {
   const github = new GitHubApp({ apiUrl: c.githubApi, appId: c.appId, privateKey: c.privateKey });
-  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log, timeLimitMs: c.timeLimitMs };
+  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log, timeLimitMs: c.timeLimitMs, now: c.now, sweepMs: c.sweepMs };
   let o: AppOptions;
   if (c.mode === "offline") {
     o = { ...common, extractor: providerExtractor(offlineProvider), ledger: c.ledger ?? new MemoryLedger(), exams: providerExamService(offlineProvider),

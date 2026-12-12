@@ -37,7 +37,11 @@ beforeAll(async () => {
 });
 afterAll(() => servers.forEach((s) => s.close()));
 
+const POLICY = ".continuous-intelligence/policy.yml";
+/** These tests cover per-PR mode (the weekly default is in app-weekly.test.ts): every repo's base policy says so. */
+const perPr = (body: any) => ({ ...body, files: { ...body.files, [POLICY]: `gate: per-pr\n${body.files?.[POLICY] ?? ""}` } });
 const ctl = async (path: string, body?: unknown) => {
+  if (path === "repos") body = perPr(body);
   const r = await fetch(`${gh}/_fake/${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
   return r.json() as Promise<any>;
 };

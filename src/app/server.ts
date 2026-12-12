@@ -18,8 +18,8 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluate as scoreAttempt, gradeAll, minExplanationChars } from "../core/assessment.js";
 import { LEVEL_SPECS, levelFromLabels, rank, type AssessedLevel } from "../core/levels.js";
-import { DEFAULT_CADENCE, DEFAULT_POLICY, POLICY_FILE, STATE_DIR, cadenceOf, filterDiff, gateMode, hasPathFilter, parsePolicy, projectOf, type Policy } from "../core/policy.js";
-import type { Concept, Provider } from "../providers/types.js";
+import { WEEKLY_DEFAULTS, type Cadence, DEFAULT_POLICY, POLICY_FILE, STATE_DIR, cadenceDiff, cadenceOf, filterDiff, gateMode, hasPathFilter, parsePolicy, projectOf, type Policy } from "../core/policy.js";
+import type { Concept, Provider, Question } from "../providers/types.js";
 import { renderMarkdown } from "../tutor/ui.js";
 import { DebtStore, accrue, alwaysAllowed, localDate, freezeBalance, instants, openItems, paidConcepts, selectSession, shortDate, standing, useFreeze, type DebtFile, type DebtItem } from "./debt.js";
 import type { ExamService } from "./exam.js";
@@ -202,8 +202,10 @@ export function createApp(o: AppOptions) {
       ? `\n\nOnly changes in ${describePaths(g.policy)} are examined (${g.skipped.slice(0, 5).map((f) => `\`${f}\``).join(", ")}${g.skipped.length > 5 ? ` and ${g.skipped.length - 5} more` : ""} skipped).` : "";
     const details = `\n<details><summary>Details</summary>\n\n${level}${g.status === "owed" ? ` Pass mark ${pct(LEVEL_SPECS[assessedLevel(g)].passMark)}.` : ""}${scope}\n\n${table}</details>\n`;
     const topics = (cs: Concept[]) => cs.map((c) => `- ${c.title}`).join("\n");
+    // Policy problems never stop the check: each setting fell back to its default, and the summary says which.
+    const policyWarnings = g.policy.warnings?.length ? `\n\n> ⚠️ \`${POLICY_FILE}\` on the base branch has problems; these use their defaults:\n${g.policy.warnings.map((w) => `> - ${w}`).join("\n")}\n` : "";
     const done = (conclusion: CheckRunInput["conclusion"], title: string, summary: string): Partial<CheckRunInput> =>
-      ({ status: "completed", conclusion, details_url: link(g), output: { title: title.slice(0, 250), summary } ,
+      ({ status: "completed", conclusion, details_url: link(g), output: { title: title.slice(0, 250), summary: summary + policyWarnings } ,
         actions: [{ label: "Re-evaluate", identifier: "reevaluate", description: "Check again what you already know" }] });
     if (g.debt && ["deferred", "blocked", "satisfied"].includes(g.status)) return weeklyCheck(g, done, warn, details);
     switch (g.status) {
@@ -223,7 +225,8 @@ export function createApp(o: AppOptions) {
   function weeklyCheck(g: Gate, done: (c: CheckRunInput["conclusion"], t: string, s: string) => Partial<CheckRunInput>, warn: string, details: string) {
     const d = g.debt!;
     const f = debts.find(d.project, g.author);
-    const c = f?.cadence ?? DEFAULT_CADENCE;
+    // The settings of the repo whose PR this is, even when another repo in the project says otherwise.
+    const c = cadenceOf(g.policy);
     const s = f ? standing(f, c, clock()) : undefined;
     const reviewUrl = reviewLink(d.project, g.author);
     const n = (k: number) => `${k} concept${k === 1 ? "" : "s"}`;
@@ -236,7 +239,7 @@ export function createApp(o: AppOptions) {
         ? `Weekly review overdue for **${d.project}**: ${n(s.overdue)}, oldest from ${day(Date.parse(s.oldest!))}.`
         : `Learning debt for **${d.project}** is over its cap: ${s.open} of at most ${s.maxDebt} concepts open, oldest from ${day(Date.parse(s.oldest!))}.`;
       return done("action_required", "Weekly review overdue. Take the review to merge",
-        `${why} **[Take the review](${reviewUrl})** to unblock; this check turns green by itself once ${s.overdue ? "nothing is overdue" : `open debt is ${s.maxDebt} or fewer`}.\n\nHotfixes (label \`hotfix\`), reverts and docs-only pull requests still merge.\n${warn}${details}`);
+        `${why} **[Take the review](${reviewUrl})** to unblock; this check turns green by itself once ${s.overdue ? "nothing is overdue" : `open debt is ${s.maxDebt} or fewer`}.\n\nPull requests labelled ${c.allowedLabels.map((l) => `\`${l}\``).join(" or ")}, reverts and docs-only changes still merge.${settingsNote(g)}\n${warn}${details}`);
     }
     const added = d.added.length;
     const owedHere = g.concepts.filter((x) => g.owed.includes(x.id));
@@ -246,8 +249,13 @@ export function createApp(o: AppOptions) {
       : `You've already passed exams on the ideas in this pull request.${s?.open ? ` Open debt for **${d.project}**: ${s.open}.` : ""}`;
     const allowed = d.allowedBy ? `\n\nThe weekly review for **${d.project}** is overdue, but this pull request merges anyway because ${d.allowedBy}. Its concepts still count as debt.` : "";
     const topics = owedHere.length ? `\n\n${owedHere.map((x) => `- ${x.title}`).join("\n")}` : "";
+    const changed = settingsNote(g);
     return done("success", added ? "Added to your weekly review. Ready to merge" : owedHere.length ? "Already in your weekly review. Ready to merge" : "Nothing new to learn. Ready to merge",
-      `${head}${topics}${allowed}${warning}\n\n[Open the weekly review](${reviewUrl})\n${warn}${details}`);
+      `${head}${topics}${allowed}${warning}${changed}\n\n[Open the weekly review](${reviewUrl})\n${warn}${details}`);
+  }
+  function settingsNote(g: Gate) {
+    const ch = g.debt?.settingsChanged;
+    return ch ? `\n\n> ℹ️ This repo's weekly settings differ from those last seen for **${g.debt!.project}**${ch.from && ch.from !== g.repo ? ` (from ${ch.from})` : ""}: ${ch.changes.join("; ")}. This pull request uses this repo's.` : "";
   }
 
   async function pushCheck(g: Gate) {
@@ -340,7 +348,9 @@ export function createApp(o: AppOptions) {
     const c = cadenceOf(g.policy);
     const now = clock();
     const f = debts.load(project, g.author, now);
-    f.cadence = c;
+    const changes = f.cadence ? cadenceDiff({ ...WEEKLY_DEFAULTS, ...f.cadence }, c) : [];
+    const from = f.cadenceFrom;
+    f.cadence = c; f.cadenceFrom = g.repo;
     const level = assessedLevel(g);
     const added = accrue(f, g.concepts.filter((x) => g.owed.includes(x.id)).map((x) => ({ concept: x.id, title: x.title, summary: x.summary,
       repo: g.repo, pr: g.pr, headSha: g.headSha, level, accruedAt: new Date(now).toISOString() })), c);
@@ -352,8 +362,9 @@ export function createApp(o: AppOptions) {
     const files = [...g.files, ...(g.skipped ?? [])];
     g.project = project;
     g.debt = { project, added: [...new Set([...(g.debt?.project === project ? g.debt.added : []), ...added.map((i) => i.concept)])],
-      allowedBy: s.blocked ? alwaysAllowed({ labels: g.labels, title: g.title, files }) : undefined };
-    if (added.length) background(() => pregenerate(f, added, g));
+      allowedBy: s.blocked ? alwaysAllowed({ labels: g.labels, title: g.title, files }, c) : undefined,
+      settingsChanged: changes.length ? { from, changes } : g.debt?.settingsChanged };
+    if (added.length) background(() => pregenerate(f, added, g, c));
     await finish(g, s.blocked && !g.debt.allowedBy ? "blocked" : g.owed.length ? "deferred" : "satisfied");
     // The project just became blocked (or unblocked): its other open PRs follow.
     if (flipped) await resync(project, g.author);
@@ -363,15 +374,23 @@ export function createApp(o: AppOptions) {
    * Writes each new debt item's questions ahead of the review, at low priority, so the weekly session can be put
    * together without waiting minutes on DeepTutor. Runs after the PR's check is pushed and never touches it.
    */
-  async function pregenerate(f: DebtFile, items: DebtItem[], g: Gate) {
+  async function pregenerate(f: DebtFile, items: DebtItem[], g: Gate, c: Cadence) {
     for (const item of items) {
-      if (item.status !== "open" || item.questions?.length) continue;
       const concept = g.concepts.find((x) => x.id === item.concept) ?? { id: item.concept, title: item.title, summary: item.summary, files: [] };
-      try {
-        const exam = await heavy(() => o.exams.generate([concept], item.level, { diff: g.diff, files: g.files }, []), "low");
-        item.questions = exam.questions; item.questionsLevel = item.level; item.questionsSource = exam.source; delete item.questionsError;
-      } catch (e) { item.questionsError = (e as Error).message; log(`${f.project}: could not pre-generate questions for ${item.concept}: ${item.questionsError}`); }
-      debts.save(f);
+      // At least questionsPerConcept, and always one exam's worth at the item's level. Three rounds at most.
+      const spec = LEVEL_SPECS[item.level];
+      const want = Math.max(c.questionsPerConcept, spec.mcq + spec.explain + spec.debug);
+      for (let round = 0; round < 3 && item.status === "open" && (item.questions?.length ?? 0) < want; round++) {
+        try {
+          const have = item.questions ?? [];
+          const exam = await heavy(() => o.exams.generate([concept], item.level, { diff: g.diff, files: g.files }, have.map((q) => q.prompt)), "low");
+          const prompts = new Set(have.map((q) => q.prompt)), ids = new Set(have.map((q) => q.id));
+          const fresh = exam.questions.filter((q) => !prompts.has(q.prompt)).map((q) => (ids.has(q.id) ? { ...q, id: `${q.id}-${round + 1}` } : q));
+          if (!fresh.length) break; // the generator has nothing new to offer
+          item.questions = [...have, ...fresh]; item.questionsLevel = item.level; item.questionsSource = exam.source; delete item.questionsError;
+        } catch (e) { item.questionsError = (e as Error).message; log(`${f.project}: could not pre-generate questions for ${item.concept}: ${item.questionsError}`); break; }
+        debts.save(f);
+      }
     }
   }
 
@@ -539,7 +558,7 @@ export function createApp(o: AppOptions) {
     if (reviewBusy(g)) return;
     const { project, learner } = g.review!;
     const f = debts.load(project, learner, clock());
-    const c = f.cadence ?? DEFAULT_CADENCE;
+    const c = f.cadence ?? WEEKLY_DEFAULTS;
     const paid = paidConcepts(f);
     // Spaced re-checks: concepts paid in this project that the ledger says are due again (or lapsed).
     const paidStatus = paid.length ? await o.ledger.lookup(learner, paid.map((i) => i.concept), "light") : new Map();
@@ -579,15 +598,23 @@ export function createApp(o: AppOptions) {
     const level = assessedLevel(g);
     const concepts = examConcepts(g);
     const used = new Set(exclude);
-    const cached = new Map<string, DebtItem>();
+    // From each item's bank, take one exam's worth in the level's shape (mcq, written, debugging); the rest stays for a retake.
+    const spec = LEVEL_SPECS[level];
+    const need = { mcq: spec.mcq, explain: spec.explain, debug: spec.debug };
+    const cached = new Map<string, Question[]>();
     for (const c of concepts) {
       const i = f.items.find((x) => x.status === "open" && x.concept === c.id);
-      if (i?.questions?.length && i.questionsLevel === level && !i.questions.some((q) => used.has(q.prompt))) cached.set(c.id, i);
+      if (!i?.questions?.length || i.questionsLevel !== level) continue;
+      const bank = i.questions.filter((q) => !used.has(q.prompt));
+      const pick = (Object.keys(need) as Array<keyof typeof need>).flatMap((k) => bank.filter((q) => q.kind === k).slice(0, need[k]));
+      if (pick.length !== spec.mcq + spec.explain + spec.debug) continue;
+      cached.set(c.id, pick);
+      i.questions = i.questions.filter((q) => !pick.includes(q)); // one use each
+      if (!i.questions.length) { delete i.questions; delete i.questionsLevel; delete i.questionsSource; }
     }
     const gaps = concepts.filter((c) => !cached.has(c.id));
     const fresh = gaps.length ? await heavy(() => o.exams.generate(gaps, level, { diff: g.diff, files: g.files }, exclude)) : undefined;
-    const questions = concepts.flatMap((c) => cached.get(c.id)?.questions ?? fresh!.questions.filter((q) => q.conceptId === c.id));
-    for (const i of cached.values()) { delete i.questions; delete i.questionsLevel; delete i.questionsSource; } // one use each: a retake gets fresh ones
+    const questions = concepts.flatMap((c) => cached.get(c.id) ?? fresh!.questions.filter((q) => q.conceptId === c.id));
     debts.save(f);
     const sources = [...(cached.size ? [`${cached.size} written ahead`] : []), ...(fresh ? [fresh.source] : [])];
     return { questions, source: sources.join(" + ") || "none", note: fresh?.note };
@@ -641,7 +668,7 @@ export function createApp(o: AppOptions) {
   async function resync(project: string, learner: string) {
     const f = debts.find(project, learner);
     if (!f) return;
-    const s = standing(f, f.cadence ?? DEFAULT_CADENCE, clock());
+    const s = standing(f, f.cadence ?? WEEKLY_DEFAULTS, clock());
     f.blocked = s.blocked; debts.save(f);
     const want = s.blocked ? ["deferred", "satisfied"] : ["blocked"];
     const gates = store.all().filter((g) => g.project === project && g.author.toLowerCase() === learner.toLowerCase() && want.includes(g.status)
@@ -653,7 +680,7 @@ export function createApp(o: AppOptions) {
   async function sweep() {
     const now = clock();
     for (const f of debts.all()) {
-      const c = f.cadence ?? DEFAULT_CADENCE;
+      const c = f.cadence ?? WEEKLY_DEFAULTS;
       const s = standing(f, c, now);
       if (s.blocked !== !!f.blocked) await resync(f.project, f.learner);
       if (s.warn && f.reviewId) { const g = reviews.get(f.reviewId); if (g && !reviewBusy(g)) await prepareReview(g); }
@@ -664,7 +691,7 @@ export function createApp(o: AppOptions) {
     const { project, learner } = g.review!;
     const f = debts.load(project, learner, clock());
     if (!openItems(f).length) return "there is no open debt to freeze";
-    if (!useFreeze(f, f.cadence ?? DEFAULT_CADENCE, clock())) return "no freezes left: you earn one every four weeks";
+    if (!useFreeze(f, f.cadence ?? WEEKLY_DEFAULTS, clock())) return "no freezes left: you earn one every four weeks";
     debts.save(f);
     log(`review ${project} @${learner}: freeze used`);
     return undefined;
@@ -673,7 +700,7 @@ export function createApp(o: AppOptions) {
   function reviewView(g: Gate) {
     const { project, learner } = g.review!;
     const f = debts.load(project, learner, clock());
-    const c = f.cadence ?? DEFAULT_CADENCE;
+    const c = f.cadence ?? WEEKLY_DEFAULTS;
     const now = clock();
     const s = standing(f, c, now);
     return { project, learner, ...s, freezes: freezeBalance(f, c, now), freezesUsed: f.freezes.used, reviewDay: c.reviewDay, timezone: c.timezone,

@@ -95,7 +95,9 @@ export interface Gate {
   /** Weekly mode: the learning project this PR feeds. */
   project?: string;
   /** Weekly mode: what this PR added to the project's debt, and why it may merge while the project is blocked. */
-  debt?: { project: string; added: string[]; allowedBy?: string };
+  debt?: { project: string; added: string[]; allowedBy?: string;
+    /** This repo's weekly settings differ from the ones last seen for the project (from another repo's policy, or an older one). */
+    settingsChanged?: { from?: string; changes: string[] } };
   /** Set on weekly review records only (stored apart from PR gates). */
   review?: { project: string; learner: string; rechecks: string[] };
   createdAt: string;

@@ -39,6 +39,9 @@ Commands:
             [--owner <login>] [--port 7430] [--public-url <url>] [--deeptutor-workspaces <dir>] [--offline]
             the GitHub App: one required check per PR, linking to its Course and Exam (DeepTutor)
   app register --org <org> --webhook-url <smee url> [--name <app name>]   create the real App (GitHub manifest flow)
+  debt      status [--project <name>] [--home <app data dir>] [--json]
+            read-only: each learning project's effective weekly settings, open and overdue debt, next due date,
+            freezes left, and whether it is blocked
   fake-github --app-id <id> --public-key <pem file> --webhook-url <url> --webhook-secret <s> [--port 7431]
             local stand-in for github.com (PRs, check runs, webhooks, a required-check ruleset)
 
@@ -53,6 +56,7 @@ const { values: opt, positionals } = parseArgs({
     "app-id": { type: "string" }, "private-key": { type: "string" }, "webhook-secret": { type: "string" }, "github-api": { type: "string" },
     owner: { type: "string" }, offline: { type: "boolean" }, "public-key": { type: "string" }, "webhook-url": { type: "string" }, home: { type: "string" }, org: { type: "string" }, name: { type: "string" },
     port: { type: "string" }, backend: { type: "string" }, "deeptutor-api": { type: "string" }, "deeptutor-ui": { type: "string" }, "deeptutor-workspaces": { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
+    project: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -333,7 +337,17 @@ async function cmdFakeGithub() {
   process.on("SIGINT", stop); process.on("SIGTERM", stop);
 }
 
-const commands: Record<string, () => unknown> = { app: cmdApp, "fake-github": cmdFakeGithub, tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
+/** Read-only: never creates or changes the App's data. */
+async function cmdDebt() {
+  if (positionals[1] !== "status") die("usage: continuous-intelligence debt status [--project <name>] [--home <dir>] [--json]");
+  const { debtStatus, formatDebtStatus } = await import("../app/debt.js");
+  const home = resolve(opt.home ?? process.env.CI_APP_HOME ?? join(homedir(), ".local", "share", "continuous-intelligence", "app"));
+  const rows = debtStatus(join(home, "debt"), { project: opt.project });
+  if (opt.project && !rows.length) die(`no learning debt recorded for ${opt.project} in ${home}`);
+  console.log(opt.json ? JSON.stringify(rows, null, 2) : formatDebtStatus(rows));
+}
+
+const commands: Record<string, () => unknown> = { app: cmdApp, debt: cmdDebt, "fake-github": cmdFakeGithub, tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
 const cmd = positionals[0];
 if (opt.help || !cmd || !commands[cmd]) { console.log(HELP); process.exit(cmd && !opt.help ? 2 : 0); }
 try { await commands[cmd](); } catch (e) { die((e as Error).message); }

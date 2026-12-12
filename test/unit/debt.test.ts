@@ -3,33 +3,73 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CADENCE, DebtStore, accrue, alwaysAllowed, dueDate, freezeBalance, instants, projectSlug, selectSession, standing, useFreeze, type Cadence } from "../../src/app/debt.js";
-import { cadenceOf, gateMode, parsePolicy, projectOf } from "../../src/core/policy.js";
+import { WEEKLY_DEFAULTS, DebtStore, accrue, debtStatus, formatDebtStatus, alwaysAllowed, dueDate, freezeBalance, instants, projectSlug, selectSession, standing, useFreeze, type Cadence } from "../../src/app/debt.js";
+import { cadenceDiff, cadenceOf, gateMode, parsePolicy, projectOf } from "../../src/core/policy.js";
 
 const at = (iso: string) => Date.parse(iso);
-const C: Cadence = { ...DEFAULT_CADENCE };
+const C: Cadence = { ...WEEKLY_DEFAULTS };
 const item = (concept: string, accruedIso: string, extra: Record<string, unknown> = {}) =>
   ({ concept, title: concept, summary: `${concept} summary`, repo: "o/r", pr: 1, headSha: "abc1234", level: "medium" as const, accruedAt: accruedIso, ...extra });
 
-describe("policy: weekly fields", () => {
-  it("defaults to weekly mode, the repo as the project, and the research defaults", () => {
+describe("policy: weekly settings", () => {
+  it("defaults to weekly mode, the repo as the project, and WEEKLY_DEFAULTS", () => {
     const p = parsePolicy("");
     expect(gateMode(p)).toBe("weekly");
     expect(projectOf(p, "Me/App")).toBe("Me/App");
-    expect(cadenceOf(p)).toEqual(DEFAULT_CADENCE);
-    expect(DEFAULT_CADENCE).toMatchObject({ reviewDay: 5, timezone: "UTC", minAgeDays: 2, graceDays: 7, maxDebt: 30, sessionSize: 12, maxNewPerSession: 8, freezesPerFourWeeks: 1, maxFreezes: 2, warnDays: 2 });
+    expect(cadenceOf(p)).toEqual(WEEKLY_DEFAULTS);
+    expect(p.warnings).toBeUndefined();
+    expect(WEEKLY_DEFAULTS).toMatchObject({ reviewDay: 5, timezone: "UTC", minAgeDays: 2, graceDays: 7, maxDebt: 30, sessionSize: 12, maxNewPerSession: 8,
+      freezesPerFourWeeks: 1, maxFreezes: 2, freezeDays: 7, warnWithinDays: 2, questionsPerConcept: 3, allowedLabels: ["hotfix", "revert"] });
   });
-  it("reads every number from the policy", () => {
-    const p = parsePolicy("gate: per-pr\nproject: platform\nreviewDay: monday\ntimezone: Europe/London\nminAgeDays: 3\ngraceDays: 1\nmaxDebt: 10\nsessionSize: 6\nmaxNewPerSession: 4\nfreezesPerFourWeeks: 2\nmaxFreezes: 3\nwarnDays: 1\n");
+  it("reads every setting from the weekly: block; project and gate stay top-level", () => {
+    const p = parsePolicy(`gate: per-pr
+project: platform
+weekly:
+  reviewDay: monday
+  timezone: Europe/London
+  minAgeDays: 3
+  graceDays: 1
+  maxDebt: 10
+  sessionSize: 6
+  maxNewPerSession: 4
+  freezesPerFourWeeks: 2
+  maxFreezes: 3
+  freezeDays: 5
+  warnWithinDays: 1
+  questionsPerConcept: 5
+  allowedLabels: [urgent]
+  allowedTitlePrefixes: "Rollback:"
+  docsPaths: ["handbook/**"]
+`);
     expect(gateMode(p)).toBe("per-pr");
     expect(projectOf(p, "o/r")).toBe("platform");
-    expect(cadenceOf(p)).toEqual({ reviewDay: 1, timezone: "Europe/London", minAgeDays: 3, graceDays: 1, maxDebt: 10, sessionSize: 6, maxNewPerSession: 4, freezesPerFourWeeks: 2, maxFreezes: 3, warnDays: 1 });
+    expect(p.warnings).toBeUndefined();
+    expect(cadenceOf(p)).toEqual({ reviewDay: 1, timezone: "Europe/London", minAgeDays: 3, graceDays: 1, maxDebt: 10, sessionSize: 6, maxNewPerSession: 4,
+      freezesPerFourWeeks: 2, maxFreezes: 3, freezeDays: 5, warnWithinDays: 1, questionsPerConcept: 5, allowedLabels: ["urgent"], allowedTitlePrefixes: ["Rollback:"], docsPaths: ["handbook/**"] });
+    const c = cadenceOf(p);
+    expect(alwaysAllowed({ labels: ["urgent"], title: "x", files: ["src/a.ts"] }, c)).toMatch(/urgent/);
+    expect(alwaysAllowed({ labels: ["hotfix"], title: "x", files: ["src/a.ts"] }, c)).toBeUndefined();
+    expect(alwaysAllowed({ labels: [], title: "Rollback: OAuth", files: ["src/a.ts"] }, c)).toBeTruthy();
+    expect(alwaysAllowed({ labels: [], title: "Docs", files: ["handbook/a/b.md"] }, c)).toMatch(/docs/);
+    expect(alwaysAllowed({ labels: [], title: "Docs", files: ["README.md"] }, c)).toBeUndefined();
   });
-  it("rejects bad values", () => {
-    expect(() => parsePolicy("gate: sometimes")).toThrow(/gate/);
-    expect(() => parsePolicy("reviewDay: someday")).toThrow(/reviewDay/);
-    expect(() => parsePolicy("timezone: Mars/Olympus")).toThrow(/timezone/);
-    expect(() => parsePolicy("graceDays: -1")).toThrow(/graceDays/);
+  it("never throws on a bad weekly setting: it names the key and falls back to the default", () => {
+    const p = parsePolicy("gate: sometimes\ngraceDays: 3\nweekly:\n  reviewDay: someday\n  timezone: Mars/Olympus\n  graceDays: -1\n  maxDebt: lots\n  colour: blue\n  sessionSize: 9\n");
+    expect(gateMode(p)).toBe("weekly");
+    expect(cadenceOf(p)).toEqual({ ...WEEKLY_DEFAULTS, sessionSize: 9 });
+    expect(p.warnings).toEqual([
+      'gate: must be weekly or per-pr, not "sometimes"; using weekly',
+      "graceDays: belongs under weekly:, so it was ignored",
+      'weekly.reviewDay: "someday" is not a weekday name; using the default (friday)',
+      'weekly.timezone: "Mars/Olympus" is not a known timezone; using the default (UTC)',
+      "weekly.graceDays: must be a whole number of at least 0, not -1; using the default (7)",
+      'weekly.maxDebt: must be a whole number of at least 1, not "lots"; using the default (30)',
+      "weekly.colour: unknown setting, ignored",
+    ]);
+    expect(parsePolicy("weekly: 3").warnings).toEqual(["weekly: must be a map of settings; using the defaults"]);
+  });
+  it("lists the settings that differ between two policies", () => {
+    expect(cadenceDiff(WEEKLY_DEFAULTS, { ...WEEKLY_DEFAULTS, reviewDay: 1, maxDebt: 12 })).toEqual(["reviewDay friday → monday", "maxDebt 30 → 12"]);
   });
 });
 
@@ -143,4 +183,48 @@ describe("DebtStore", () => {
     expect(again.load("Acme/Platform", "dev").items).toHaveLength(1);
     expect(again.all().map((x) => x.project)).toEqual(["Acme/Platform"]);
   });
+});
+
+describe("continuous-intelligence debt status", () => {
+  const home = mkdtempSync(join(tmpdir(), "ci-status-"));
+  const s = new DebtStore(join(home, "debt"));
+  const f = s.load("platform", "dev", at("2026-12-01T00:00:00Z"));
+  f.cadence = { ...C, reviewDay: 1, maxDebt: 10 }; f.cadenceFrom = "example/api";
+  accrue(f, [item("oauth2", "2026-12-07T10:00:00Z"), item("jwt", "2026-12-08T10:00:00Z")], f.cadence);
+  s.save(f);
+  const g = s.load("example/web", "dev", at("2026-12-01T00:00:00Z"));
+  accrue(g, [item("pkce", "2026-12-07T10:00:00Z")], C);
+  s.save(g);
+
+  it("reports each project's effective settings and state", () => {
+    const rows = debtStatus(join(home, "debt"), { now: at("2026-12-23T09:00:00Z") });
+    expect(rows.map((r) => r.project)).toEqual(["example/web", "platform"]);
+    expect(rows[1]).toMatchObject({ open: 2, overdue: 2, blocked: true, nextDue: "2026-12-14", freezesLeft: 1, settingsFrom: "example/api" });
+    expect(rows[1].settings).toMatchObject({ reviewDay: 1, maxDebt: 10, graceDays: 7 });
+    const text = formatDebtStatus(rows);
+    expect(text).toContain("platform  @dev  BLOCKED (2 past grace)");
+    expect(text).toContain("open 2/10 · overdue 2 · paid 0");
+    expect(text).toContain("reviewDay: monday  (default friday)");
+    expect(text).toContain("settings (from example/api):");
+    expect(text).toContain("example/web  @dev  BLOCKED (1 past grace)");
+    expect(formatDebtStatus(debtStatus(join(home, "debt"), { project: "platform", now: at("2026-12-08T11:00:00Z") })))
+      .toMatch(/platform {2}@dev {2}not blocked\n.*\n {2}next due Mon 14 Dec \(2 items\) · blocks after Mon 21 Dec if unpaid/);
+  });
+
+  it("runs from the CLI without changing anything", async () => {
+    const { build } = await import("esbuild");
+    const out = join(home, "cli.mjs");
+    await build({ entryPoints: [join(import.meta.dirname, "../../src/cli/main.ts")], bundle: true, platform: "node", format: "esm", outfile: out, logLevel: "silent",
+      banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" } });
+    const { execFileSync } = await import("node:child_process");
+    const { readdirSync } = await import("node:fs");
+    const before = readdirSync(join(home, "debt"), { recursive: true }).sort();
+    const text = execFileSync(process.execPath, [out, "debt", "status", "--home", home, "--project", "platform"], { encoding: "utf8" });
+    expect(text).toContain("platform  @dev");
+    expect(text).toContain("maxDebt: 10  (default 30)");
+    expect(text).not.toContain("example/web");
+    const json = JSON.parse(execFileSync(process.execPath, [out, "debt", "status", "--home", home, "--json"], { encoding: "utf8" }));
+    expect(json).toHaveLength(2);
+    expect(readdirSync(join(home, "debt"), { recursive: true }).sort()).toEqual(before);
+  }, 30_000);
 });

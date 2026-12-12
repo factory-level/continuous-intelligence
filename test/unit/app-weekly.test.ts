@@ -172,7 +172,7 @@ describe("weekly learning debt (default mode)", () => {
 
   it("also blocks when open debt is over maxDebt, and not because of the PR's own new concepts", async () => {
     const w = await world();
-    await w.repo("example/capped", "maxDebt: 1\n");
+    await w.repo("example/capped", "weekly:\n  maxDebt: 1\n");
     const first = await w.pr("example/capped", { title: "OAuth and accounts", diff: OAUTH + ACCOUNTS });
     expect(w.debt("example/capped").items.length).toBeGreaterThan(1);
     expect((await w.check("example/capped", first)).conclusion).toBe("success"); // its own debt never blocks it
@@ -241,6 +241,29 @@ describe("weekly learning debt (default mode)", () => {
     await w.app.idle();
     expect((await w.check("example/web", n)).conclusion).toBe("success");
     expect((await w.api("example/web", "freeze")).status).toBe(409); // one per four weeks
+  });
+
+  it("uses the evaluated repo's weekly settings, and says when they differ from the project's last ones", async () => {
+    const w = await world();
+    await w.repo("example/api", "project: platform\nweekly:\n  reviewDay: monday\n");
+    await w.repo("example/worker", "project: platform\n");
+    await w.pr("example/api", { title: "OAuth", diff: OAUTH }); // Mon 7 Dec + 2 → due Mon 14 Dec
+    expect(w.debt("platform").items[0].dueDate).toBe("2026-12-14");
+    const n = await w.pr("example/worker", { title: "Accounts", diff: ACCOUNTS }); // worker's settings: Friday
+    expect(w.debt("platform").items.find((i) => i.repo === "example/worker")!.dueDate).toBe("2026-12-11");
+    const c = await w.check("example/worker", n);
+    expect(c.summary).toContain("This repo's weekly settings differ from those last seen for **platform** (from example/api): reviewDay monday → friday.");
+    expect(w.debt("platform").cadenceFrom).toBe("example/worker");
+  });
+
+  it("reports a bad weekly setting on the check and carries on with the default", async () => {
+    const w = await world();
+    await w.repo("example/typo", "weekly:\n  graceDays: soon\n  colour: blue\n");
+    const n = await w.pr("example/typo", { title: "OAuth", diff: OAUTH });
+    const c = await w.check("example/typo", n);
+    expect(c.conclusion).toBe("success");
+    expect(c.summary).toContain("weekly.graceDays: must be a whole number of at least 0, not \"soon\"; using the default (7)");
+    expect(c.summary).toContain("weekly.colour: unknown setting, ignored");
   });
 
   it("keeps the review owner-only", async () => {

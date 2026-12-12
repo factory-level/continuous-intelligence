@@ -18,14 +18,17 @@ export interface Policy {
   gate?: GateMode;
   /** The learning project whose debt pool this repo's PRs feed (default: the repo's owner/name). */
   project?: string;
-  /** Weekly-mode cadence; any field left out takes DEFAULT_CADENCE's value. */
-  cadence?: Partial<Cadence>;
+  /** Overrides from the policy's `weekly:` block; anything left out takes WEEKLY_DEFAULTS. */
+  weekly?: Partial<Cadence>;
+  /** Problems found in the policy (unknown keys, bad values). Each fell back to its default; shown on the check. */
+  warnings?: string[];
 }
 
 export type GateMode = "weekly" | "per-pr";
 
+/** Weekly-mode settings: the policy's `weekly:` block. Defaults in WEEKLY_DEFAULTS. */
 export interface Cadence {
-  /** Weekday of the review, 0 = Sunday … 6 = Saturday (policy: `reviewDay: friday`). */
+  /** Weekday of the review, 0 = Sunday … 6 = Saturday (in the policy, a name: `reviewDay: friday`). */
   reviewDay: number;
   /** IANA timezone in which days and the review day are counted. */
   timezone: string;
@@ -39,22 +42,48 @@ export interface Cadence {
   sessionSize: number;
   /** Most debt items (new concepts) in one review session. */
   maxNewPerSession: number;
+  /** Freezes earned per four weeks, per project. */
   freezesPerFourWeeks: number;
+  /** Most freezes that can be banked. */
   maxFreezes: number;
+  /** Days a freeze pushes every open item's due date back. */
+  freezeDays: number;
   /** Success summaries warn when an item is due within this many days. */
-  warnDays: number;
+  warnWithinDays: number;
+  /** Questions written ahead for each new debt item (at least one exam's worth at the item's level is always written). */
+  questionsPerConcept: number;
+  /** PR labels that merge even while the project is blocked. */
+  allowedLabels: string[];
+  /** PR title prefixes that merge even while blocked (GitHub's revert PRs start with `Revert "`). */
+  allowedTitlePrefixes: string[];
+  /** A PR whose changed files all match these globs is docs-only and merges even while blocked. */
+  docsPaths: string[];
 }
 
-/** Defaults from the research (docs/designs/github-app-gate.md, "Weekly learning debt"). */
-export const DEFAULT_CADENCE: Cadence = { reviewDay: 5, timezone: "UTC", minAgeDays: 2, graceDays: 7, maxDebt: 30, sessionSize: 12, maxNewPerSession: 8,
-  freezesPerFourWeeks: 1, maxFreezes: 2, warnDays: 2 };
+/**
+ * Every weekly-mode number, in one place. Reasons (docs/designs/github-app-gate.md, "Weekly learning debt"):
+ * the first review comes 2+ days after learning (spacing), weekly sessions of ≤12 items with ≤8 new ones (successive
+ * relearning), a week's grace and a cap of 30 open items (an error budget), and banked freezes (emergency reserves).
+ */
+export const WEEKLY_DEFAULTS: Readonly<Cadence> = Object.freeze({
+  reviewDay: 5, timezone: "UTC", minAgeDays: 2, graceDays: 7, maxDebt: 30, sessionSize: 12, maxNewPerSession: 8,
+  freezesPerFourWeeks: 1, maxFreezes: 2, freezeDays: 7, warnWithinDays: 2, questionsPerConcept: 3,
+  allowedLabels: ["hotfix", "revert"], allowedTitlePrefixes: ['Revert "'], docsPaths: ["**/*.md", "*.md", "docs/**"],
+});
 
 export const DEFAULT_POLICY: Policy = { allowExempt: false, minExplanationChars: {} };
 
 export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 export const gateMode = (p: Pick<Policy, "gate">): GateMode => p.gate ?? "weekly";
 export const projectOf = (p: Pick<Policy, "project">, repo: string) => p.project ?? repo;
-export const cadenceOf = (p: Pick<Policy, "cadence">): Cadence => ({ ...DEFAULT_CADENCE, ...p.cadence });
+export const cadenceOf = (p: Pick<Policy, "weekly">): Cadence => ({ ...WEEKLY_DEFAULTS, ...p.weekly });
+
+/** The settings that differ between two cadences, as "key a → b". */
+export function cadenceDiff(a: Cadence, b: Cadence): string[] {
+  const show = (k: keyof Cadence, v: unknown) => k === "reviewDay" ? WEEKDAYS[v as number] : Array.isArray(v) ? v.join(", ") : String(v);
+  return (Object.keys(WEEKLY_DEFAULTS) as Array<keyof Cadence>).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+    .map((k) => `${k} ${show(k, a[k])} → ${show(k, b[k])}`);
+}
 
 function validTimezone(tz: string) {
   try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; }
@@ -81,38 +110,62 @@ export function parsePolicy(text: string): Policy {
     if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !x.trim())) throw new Error(`policy.${key} must be a glob or a list of globs`);
     if (list.length) policy[key] = list.map((x: string) => x.trim().replace(/^\.?\//, ""));
   }
+  const warnings: string[] = [];
   if (raw.gate !== undefined) {
-    if (raw.gate !== "weekly" && raw.gate !== "per-pr") throw new Error(`policy.gate must be weekly or per-pr, not ${String(raw.gate)}`);
-    policy.gate = raw.gate;
+    if (raw.gate === "weekly" || raw.gate === "per-pr") policy.gate = raw.gate;
+    else warnings.push(`gate: must be weekly or per-pr, not "${String(raw.gate)}"; using weekly`);
   }
   if (raw.project !== undefined && raw.project !== null) {
-    if (typeof raw.project !== "string" || !raw.project.trim()) throw new Error("policy.project must be a non-empty name");
-    policy.project = raw.project.trim();
+    if (typeof raw.project === "string" && raw.project.trim()) policy.project = raw.project.trim();
+    else warnings.push("project: must be a non-empty name; using the repository's owner/name");
   }
-  const cadence: Partial<Cadence> = {};
-  if (raw.reviewDay !== undefined) {
-    const d = WEEKDAYS.indexOf(String(raw.reviewDay).toLowerCase());
-    if (d < 0) throw new Error(`policy.reviewDay must be a weekday name, not ${String(raw.reviewDay)}`);
-    cadence.reviewDay = d;
+  for (const k of Object.keys(WEEKLY_DEFAULTS)) {
+    if (k in raw) warnings.push(`${k}: belongs under weekly:, so it was ignored`);
   }
-  if (raw.timezone !== undefined) {
-    if (typeof raw.timezone !== "string" || !validTimezone(raw.timezone)) throw new Error(`policy.timezone is not a known timezone: ${String(raw.timezone)}`);
-    cadence.timezone = raw.timezone;
+  if (raw.weekly !== undefined && raw.weekly !== null) {
+    if (typeof raw.weekly !== "object" || Array.isArray(raw.weekly)) warnings.push("weekly: must be a map of settings; using the defaults");
+    else {
+      const { values, warnings: w } = parseWeekly(raw.weekly as Record<string, unknown>);
+      if (Object.keys(values).length) policy.weekly = values;
+      warnings.push(...w);
+    }
   }
-  const counts: Array<[keyof Cadence, number]> = [["minAgeDays", 0], ["graceDays", 0], ["maxDebt", 1], ["sessionSize", 1], ["maxNewPerSession", 1],
-    ["freezesPerFourWeeks", 0], ["maxFreezes", 0], ["warnDays", 0]];
-  for (const [key, min] of counts) {
-    const v = raw[key];
-    if (v === undefined) continue;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < min) throw new Error(`policy.${key} must be a whole number of at least ${min}`);
-    (cadence as Record<string, number>)[key] = v;
-  }
-  if (Object.keys(cadence).length) policy.cadence = cadence;
+  if (warnings.length) policy.warnings = warnings;
   return policy;
 }
 
+const COUNT_MIN: Partial<Record<keyof Cadence, number>> = { minAgeDays: 0, graceDays: 0, maxDebt: 1, sessionSize: 1, maxNewPerSession: 1,
+  freezesPerFourWeeks: 0, maxFreezes: 0, freezeDays: 1, warnWithinDays: 0, questionsPerConcept: 1 };
+
+/** Validates a `weekly:` block. A bad value or unknown key is reported and falls back to its default; it never throws. */
+export function parseWeekly(raw: Record<string, unknown>): { values: Partial<Cadence>; warnings: string[] } {
+  const values: Partial<Cadence> = {};
+  const warnings: string[] = [];
+  const fallback = (k: keyof Cadence) => { const v = WEEKLY_DEFAULTS[k]; return k === "reviewDay" ? WEEKDAYS[v as number] : Array.isArray(v) ? `[${v.join(", ")}]` : String(v); };
+  for (const [k, v] of Object.entries(raw)) {
+    if (!(k in WEEKLY_DEFAULTS)) { warnings.push(`weekly.${k}: unknown setting, ignored`); continue; }
+    const key = k as keyof Cadence;
+    const bad = (why: string) => warnings.push(`weekly.${key}: ${why}; using the default (${fallback(key)})`);
+    if (key === "reviewDay") {
+      const d = WEEKDAYS.indexOf(String(v).toLowerCase());
+      if (d < 0) bad(`"${String(v)}" is not a weekday name`); else values.reviewDay = d;
+    } else if (key === "timezone") {
+      if (typeof v !== "string" || !validTimezone(v)) bad(`"${String(v)}" is not a known timezone`); else values.timezone = v;
+    } else if (key === "allowedLabels" || key === "allowedTitlePrefixes" || key === "docsPaths") {
+      const list = typeof v === "string" ? [v] : v;
+      if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !x.trim())) bad("must be a string or a list of strings");
+      else values[key] = list.map((x: string) => key === "allowedTitlePrefixes" ? x : x.trim());
+    } else {
+      const min = COUNT_MIN[key] ?? 0;
+      if (typeof v !== "number" || !Number.isInteger(v) || v < min) bad(`must be a whole number of at least ${min}, not ${JSON.stringify(v)}`);
+      else (values as Record<string, number>)[key] = v;
+    }
+  }
+  return { values, warnings };
+}
+
 /** `**` also matches dotfiles and dot-directories (.github/…), which Node's matchesGlob skips by default. */
-function globMatch(file: string, glob: string): boolean {
+export function globMatch(file: string, glob: string): boolean {
   if (matchesGlob(file, glob)) return true;
   if (!glob.includes("**")) return false;
   const hidden = file.split("/").map((seg) => seg.startsWith(".") ? `\u0000${seg.slice(1)}` : seg).join("/");

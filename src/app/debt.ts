@@ -15,10 +15,10 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AssessedLevel } from "../core/levels.js";
-import { DEFAULT_CADENCE, type Cadence } from "../core/policy.js";
+import { WEEKDAYS, WEEKLY_DEFAULTS, globMatch, type Cadence } from "../core/policy.js";
 import type { Question } from "../providers/types.js";
 
-export { DEFAULT_CADENCE, type Cadence };
+export { WEEKLY_DEFAULTS, type Cadence };
 
 export interface DebtItem {
   concept: string;
@@ -51,6 +51,8 @@ export interface DebtFile {
   freezes: { balance: number; asOf: string; used: Array<{ at: string; days: number }> };
   /** The cadence from the policy of the latest PR that touched this project. */
   cadence?: Cadence;
+  /** The repo whose policy those settings came from. */
+  cadenceFrom?: string;
   /** The review's exam record (a Gate in <home>/reviews). */
   reviewId?: string;
   /** Learner's last block state, so a sweep can tell when it flips. */
@@ -60,7 +62,6 @@ export interface DebtFile {
 export type NewItem = Omit<DebtItem, "dueDate" | "status" | "attempts">;
 
 const DAY = 86_400_000;
-const FREEZE_DAYS = 7;
 const FOUR_WEEKS = 28 * DAY;
 
 // ---------- calendar in a timezone ----------
@@ -148,7 +149,7 @@ export function standing(f: DebtFile, c: Cadence, now: number): Standing {
     open: open.length, maxDebt: c.maxDebt, overdue: overdueItems.length, overCap, blocked: overdueItems.length > 0 || overCap,
     oldest: byAge(overdueItems.length ? overdueItems : open), nextDue, dueSoon: open.filter((i) => i.dueDate === nextDue).length,
     blocksAt: blockAt === undefined ? undefined : new Date(blockAt).toISOString(),
-    warn: open.some((i) => instants(i.dueDate, c).dueEnd - now <= c.warnDays * DAY),
+    warn: open.some((i) => instants(i.dueDate, c).dueEnd - now <= c.warnWithinDays * DAY),
   };
 }
 
@@ -159,15 +160,15 @@ export function freezeBalance(f: DebtFile, c: Cadence, now: number) {
   return Math.min(c.maxFreezes, f.freezes.balance + periods * c.freezesPerFourWeeks);
 }
 
-/** Spends a freeze: every open item's due date moves back 7 days. False when none is left. */
+/** Spends a freeze: every open item's due date moves back freezeDays. False when none is left. */
 export function useFreeze(f: DebtFile, c: Cadence, now: number): boolean {
   const balance = freezeBalance(f, c, now);
   if (balance < 1) return false;
   const periods = Math.max(0, Math.floor((now - Date.parse(f.freezes.asOf)) / FOUR_WEEKS));
   f.freezes.asOf = new Date(Date.parse(f.freezes.asOf) + periods * FOUR_WEEKS).toISOString();
   f.freezes.balance = balance - 1;
-  f.freezes.used.push({ at: new Date(now).toISOString(), days: FREEZE_DAYS });
-  for (const i of openItems(f)) i.dueDate = addDays(i.dueDate, FREEZE_DAYS);
+  f.freezes.used.push({ at: new Date(now).toISOString(), days: c.freezeDays });
+  for (const i of openItems(f)) i.dueDate = addDays(i.dueDate, c.freezeDays);
   return true;
 }
 
@@ -199,12 +200,13 @@ export function paidConcepts(f: DebtFile) {
 
 // ---------- allowed while blocked ----------
 /** Hotfixes, reverts and docs-only changes merge even while the project is blocked (they still accrue debt). */
-export function alwaysAllowed(pr: { labels: string[]; title: string; files: string[] }): string | undefined {
+export function alwaysAllowed(pr: { labels: string[]; title: string; files: string[] }, c: Pick<Cadence, "allowedLabels" | "allowedTitlePrefixes" | "docsPaths"> = WEEKLY_DEFAULTS): string | undefined {
   const labels = pr.labels.map((l) => l.toLowerCase());
-  if (labels.includes("hotfix")) return "it is labelled hotfix";
-  if (labels.includes("revert")) return "it is labelled revert";
-  if (pr.title.startsWith('Revert "')) return "it is a revert";
-  if (pr.files.length && pr.files.every((f) => f.toLowerCase().endsWith(".md") || f.startsWith("docs/"))) return "it only changes docs";
+  const label = c.allowedLabels.find((l) => labels.includes(l.toLowerCase()));
+  if (label) return `it is labelled ${label}`;
+  const prefix = c.allowedTitlePrefixes.find((p) => pr.title.startsWith(p));
+  if (prefix) return `its title starts with ${prefix.trim()}`;
+  if (pr.files.length && pr.files.every((f) => c.docsPaths.some((g) => globMatch(f, g)))) return "it only changes docs";
   return undefined;
 }
 
@@ -212,15 +214,23 @@ export function alwaysAllowed(pr: { labels: string[]; title: string; files: stri
 export const projectSlug = (project: string) => project.replace(/[^\w.-]+/g, "_");
 const learnerKey = (learner: string) => learner.toLowerCase().replace(/[^\w.-]+/g, "_");
 
+/** Every debt file under a directory, without creating or changing anything. */
+export function readDebtFiles(dir: string): DebtFile[] {
+  if (!existsSync(dir)) return [];
+  const out: DebtFile[] = [];
+  for (const p of readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())) {
+    for (const f of readdirSync(join(dir, p.name)).filter((f) => f.endsWith(".json"))) {
+      try { out.push(JSON.parse(readFileSync(join(dir, p.name, f), "utf8")) as DebtFile); } catch { /* skip corrupt */ }
+    }
+  }
+  return out;
+}
+
 export class DebtStore {
   private files = new Map<string, DebtFile>();
   constructor(readonly dir: string) {
     mkdirSync(dir, { recursive: true });
-    for (const p of readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())) {
-      for (const f of readdirSync(join(dir, p.name)).filter((f) => f.endsWith(".json"))) {
-        try { const d = JSON.parse(readFileSync(join(dir, p.name, f), "utf8")) as DebtFile; this.files.set(this.key(d.project, d.learner), d); } catch { /* skip corrupt */ }
-      }
-    }
+    for (const d of readDebtFiles(dir)) this.files.set(this.key(d.project, d.learner), d);
   }
   private key = (project: string, learner: string) => `${projectSlug(project)}/${learnerKey(learner)}`;
   /** The learner's debt on a project; a new, empty file (not yet saved) when there is none. */
@@ -239,4 +249,38 @@ export class DebtStore {
     writeFileSync(`${file}.tmp`, JSON.stringify(f, null, 2));
     renameSync(`${file}.tmp`, file);
   }
+}
+
+// ---------- reporting ----------
+export interface ProjectStatus extends Standing {
+  project: string; learner: string; settings: Cadence; settingsFrom?: string; freezesLeft: number; freezesUsed: number; paid: number;
+}
+
+/** The effective settings and state of each project's debt (read-only), for `continuous-intelligence debt status`. */
+export function debtStatus(dir: string, o: { project?: string; now?: number } = {}): ProjectStatus[] {
+  const now = o.now ?? Date.now();
+  return readDebtFiles(dir).filter((f) => !o.project || f.project === o.project)
+    .sort((a, b) => a.project.localeCompare(b.project) || a.learner.localeCompare(b.learner))
+    .map((f) => {
+      const c = { ...WEEKLY_DEFAULTS, ...f.cadence };
+      return { project: f.project, learner: f.learner, ...standing(f, c, now), settings: c, settingsFrom: f.cadenceFrom,
+        freezesLeft: freezeBalance(f, c, now), freezesUsed: f.freezes.used.length, paid: f.items.filter((i) => i.status === "paid").length };
+    });
+}
+
+export function formatDebtStatus(rows: ProjectStatus[]): string {
+  if (!rows.length) return "No learning debt recorded yet.";
+  const show = (k: keyof Cadence, v: unknown) => k === "reviewDay" ? WEEKDAYS[v as number] : Array.isArray(v) ? `[${v.join(", ")}]` : String(v);
+  return rows.map((r) => {
+    const state = r.blocked ? `BLOCKED (${[r.overdue ? `${r.overdue} past grace` : "", r.overCap ? `over the cap of ${r.maxDebt}` : ""].filter(Boolean).join(", ")})` : "not blocked";
+    const lastDay = r.blocksAt ? localDate(Date.parse(r.blocksAt) - 1, r.settings.timezone) : undefined;
+    return [
+      `${r.project}  @${r.learner}  ${state}`,
+      `  open ${r.open}/${r.maxDebt} · overdue ${r.overdue} · paid ${r.paid}`,
+      `  next due ${r.nextDue ? `${shortDate(r.nextDue)} (${r.dueSoon} item${r.dueSoon === 1 ? "" : "s"})` : "none"}${lastDay ? ` · blocks after ${shortDate(lastDay)} if unpaid` : ""}`,
+      `  freezes left ${r.freezesLeft} (used ${r.freezesUsed})`,
+      `  settings${r.settingsFrom ? ` (from ${r.settingsFrom})` : " (defaults)"}:`,
+      ...(Object.keys(WEEKLY_DEFAULTS) as Array<keyof Cadence>).map((k) => `    ${k}: ${show(k, r.settings[k])}${JSON.stringify(r.settings[k]) === JSON.stringify(WEEKLY_DEFAULTS[k]) ? "" : "  (default " + show(k, WEEKLY_DEFAULTS[k]) + ")"}`),
+    ].join("\n");
+  }).join("\n\n");
 }

@@ -105,7 +105,7 @@ claude -p "say ok"
 DeepTutor writes the lessons, runs the exams (in mimic mode), grades written answers, and keeps your learning record. This repository runs the **unmodified upstream image** with the configuration in [`deploy/deeptutor/`](deploy/deeptutor):
 
 - **`redis`** stores DeepTutor's queues and cache. Its data is in `deploy/deeptutor/data/redis`.
-- **`deeptutor`** runs `ghcr.io/hkuds/deeptutor`. It has two ports, bound to `127.0.0.1` only:
+- **`deeptutor`** runs `ghcr.io/hkuds/deeptutor`, pinned to `1.7.6` by digest: the first release whose question prompts don't trip Claude's safeguards with the `claude_code` provider ([#3305](https://github.com/HKUDS/DeepTutor/issues/3305)). It has two ports, bound to `127.0.0.1` only:
   - API on `127.0.0.1:8001`
   - web UI on `127.0.0.1:3782`
 
@@ -315,7 +315,7 @@ Path filters:
 - **Security.** DeepTutor runs with its own auth off. Anyone who can reach ports 8001 or 3782 is its admin, so **keep them bound to `127.0.0.1`**. Never expose them through your webhook tunnel. Only the App's `/webhook` should be public.
 - **Who uses it.** One instance serves every repository. Each repository gets its own DeepTutor workspace and chat sessions. Your learning record lives in one learner workspace, so what you prove in one repo counts in all of them.
 - **Back up** `deploy/deeptutor/data/` (your learning record) and `~/.local/share/continuous-intelligence/app/` (checks and exam history). Both are plain files; stop the containers for a consistent copy.
-- **Update** with `docker compose pull && docker compose up -d` in `deploy/deeptutor/`. To keep a known-good version, pin `ghcr.io/hkuds/deeptutor:<tag>` in `compose.yml`. Re-run the `config apply` step if a new version resets settings.
+- **Update** by changing the pinned `image:` in `deploy/deeptutor/compose.yml` (its comment shows how to get the digest), then `docker compose pull deeptutor && docker compose up -d deeptutor` in `deploy/deeptutor/`. That recreates only DeepTutor and keeps `./data`; never use `down -v`. Re-run the `config apply` step if a new version resets settings.
 - **Logs:** `docker compose logs -f deeptutor`. The App logs to stdout, one line per check transition, for example `owner/repo#12 @abc1234 → owed`.
 - **If DeepTutor is down,** checks show "Something went wrong. Click Re-evaluate to try again". Exams and grading fall back to `claude -p` where they can.
 - **Long chats.** Lessons, and lessons on what you missed, run in a fresh DeepTutor session whenever a chat outgrows DeepTutor's history budget.
@@ -343,10 +343,15 @@ cd web && npm run dev    # exam UI with hot reload; proxies /api to an App on :7
 Live end-to-end tests need DeepTutor running and use your Claude subscription:
 
 ```bash
-npm run test:e2e:app     # the App against fake GitHub, three repos, one DeepTutor
-npm run test:e2e         # Action mode: two repos, one DeepTutor
-npm run test:act         # Action mode under act (offline scenarios)
+npm run test:e2e:app         # per-PR mode: the App against fake GitHub, three repos, one DeepTutor
+npm run test:e2e:app:weekly  # weekly mode: debt across two repos, a block, a freeze, the review (about 2 minutes)
+npm run test:e2e             # Action mode: two repos, one DeepTutor
+npm run test:act             # Action mode under act (offline scenarios)
 ```
+
+If DeepTutor's data isn't in this checkout's `deploy/deeptutor/data` (for example, in a git worktree), set `CI_DEEPTUTOR_WORKSPACES` to the host folder mounted at `/workspace`.
+
+The weekly e2e moves time with a **test-only clock**: it starts the App with `--test-clock-file <file>`, and the App adds the number of days in that file to the real time for learning-debt dates, re-reading it on every call (`src/dev/test-clock.ts`). Exam deadlines keep the real clock. The flag isn't in `--help`, the App prints a warning whenever it's set, and production never passes it. The e2e also prints how long DeepTutor took to write each concept's questions.
 
 Layout:
 - `src/app/` holds the GitHub App: webhook handling, gates, exams and grading.

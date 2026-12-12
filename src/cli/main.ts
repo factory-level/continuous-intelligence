@@ -57,6 +57,8 @@ const { values: opt, positionals } = parseArgs({
     owner: { type: "string" }, offline: { type: "boolean" }, "public-key": { type: "string" }, "webhook-url": { type: "string" }, home: { type: "string" }, org: { type: "string" }, name: { type: "string" },
     port: { type: "string" }, backend: { type: "string" }, "deeptutor-api": { type: "string" }, "deeptutor-ui": { type: "string" }, "deeptutor-workspaces": { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
     project: { type: "string" },
+    /** Live e2e tests only (src/dev/test-clock.ts): shift the learning-debt clock by the days in this file. */
+    "test-clock-file": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -307,7 +309,7 @@ async function cmdApp() {
     privateKey: readFileSync(keyFile, "utf8"),
     webhookSecret: opt["webhook-secret"] ?? process.env.CI_WEBHOOK_SECRET ?? die("pass --webhook-secret"),
     publicUrl: opt["public-url"] ?? process.env.CI_APP_URL ?? `http://${host}:${port}`,
-    home, owner: opt.owner ?? process.env.CI_APP_OWNER, mode: live ? "live" : "offline", deeptutor,
+    home, owner: opt.owner ?? process.env.CI_APP_OWNER, mode: live ? "live" : "offline", deeptutor, now: await testClock(),
   });
   server.listen(port, host, () => console.log(`continuous-intelligence app (${live ? "DeepTutor + claude" : "offline"}) on http://${host}:${port}  webhook: /webhook  data: ${home}`));
   const stop = () => server.close(() => process.exit(0));
@@ -337,12 +339,22 @@ async function cmdFakeGithub() {
   process.on("SIGINT", stop); process.on("SIGTERM", stop);
 }
 
+/** Only with an explicit --test-clock-file (live e2e tests): never set in production. */
+async function testClock() {
+  const file = opt["test-clock-file"];
+  if (!file) return undefined;
+  const { fileClock } = await import("../dev/test-clock.js");
+  console.error(`WARNING: test clock in use (${resolve(file)}): learning-debt dates are shifted. Never use this in production.`);
+  return fileClock(resolve(file));
+}
+
 /** Read-only: never creates or changes the App's data. */
 async function cmdDebt() {
   if (positionals[1] !== "status") die("usage: continuous-intelligence debt status [--project <name>] [--home <dir>] [--json]");
   const { debtStatus, formatDebtStatus } = await import("../app/debt.js");
   const home = resolve(opt.home ?? process.env.CI_APP_HOME ?? join(homedir(), ".local", "share", "continuous-intelligence", "app"));
-  const rows = debtStatus(join(home, "debt"), { project: opt.project });
+  const clock = await testClock();
+  const rows = debtStatus(join(home, "debt"), { project: opt.project, now: clock?.() });
   if (opt.project && !rows.length) die(`no learning debt recorded for ${opt.project} in ${home}`);
   console.log(opt.json ? JSON.stringify(rows, null, 2) : formatDebtStatus(rows));
 }

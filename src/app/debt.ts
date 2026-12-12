@@ -42,6 +42,8 @@ export interface DebtItem {
   questionsLevel?: AssessedLevel;
   questionsSource?: string;
   questionsError?: string;
+  /** Wall time spent writing them (all rounds), in ms: real numbers for tuning questionsPerConcept. */
+  questionsMs?: number;
 }
 
 export interface DebtFile {

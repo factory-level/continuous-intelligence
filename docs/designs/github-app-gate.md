@@ -63,7 +63,7 @@ When a PR is opened or updated:
   - The judge's verdict is parsed from an emoji, so an unexpected format scores 0 instead of erroring.
   - Judge failures fall back to `claude -p` silently.
   - The judge socket has no close handler.
-  - The image is the unpinned `:latest`.
+  - The image is the unpinned `:latest`. (Since fixed: `deploy/deeptutor/compose.yml` pins `1.7.6` by digest.)
 
   Fix: treat "no verdict" as an error, record which grader scored each answer, pin the image by digest, and add contract tests for each DeepTutor endpoint used.
 - **The check as the UI.**

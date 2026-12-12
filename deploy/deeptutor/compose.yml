@@ -8,7 +8,13 @@ services:
     command: ["redis-server", "--appendonly", "yes"]
     volumes: ["./data/redis:/data"]
   deeptutor:
-    image: ghcr.io/hkuds/deeptutor:latest
+    # Pinned by tag AND digest, so every machine runs the same build. 1.7.6 (upstream 9fb92e0) is the first release
+    # with the fix for HKUDS/DeepTutor#3305 (PR #3310): its question prompts no longer label the replayed exploration
+    # trace as the model's "full reasoning", which made Claude's safeguards refuse deep_question with claude_code.
+    # To bump: pick a release at https://github.com/HKUDS/DeepTutor/releases, `docker pull ghcr.io/hkuds/deeptutor:<v>`,
+    # copy the digest from `docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/hkuds/deeptutor:<v>`, update
+    # both parts below, then `docker compose pull deeptutor && docker compose up -d deeptutor` (never `down -v`).
+    image: ghcr.io/hkuds/deeptutor:1.7.6@sha256:6aa04e3e7df2a82c39ee0316606cd1faec622787ef858f51fcfc2dd5c064bf64
     restart: unless-stopped
     ports:
       - "127.0.0.1:8001:8001"   # API

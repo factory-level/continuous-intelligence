@@ -39,7 +39,7 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{attempt.passed ? (practice ? "Practice passed" : "You passed") : "Not passed yet"}</h1>
           {attempt.passed
             ? <Badge className="gap-1.5 bg-success text-success-foreground"><CheckCircle2 /> Passed</Badge>
-            : <Badge variant="outline" className="gap-1.5 border-destructive/30 text-destructive"><XCircle /> {isLatest && gate.status === "owed" ? "Merge blocked" : "Below the pass mark"}</Badge>}
+            : <Badge variant="outline" className="gap-1.5 border-destructive/30 text-destructive"><XCircle /> {gate.review ? "Some concepts still open" : isLatest && gate.status === "owed" ? "Merge blocked" : "Below the pass mark"}</Badge>}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span>{practice ? "Practice" : "Attempt"} {attempt.n}</span>
@@ -60,12 +60,14 @@ export function Results({ gate, attempt, onBack, onRetake, onLesson, reload }: {
         )}
         <p className="mt-6 max-w-prose">
           {attempt.passed
-            ? practice ? "Nice. That's recorded in DeepTutor and pushes your next review date out." : "The check on your pull request is green. You can merge."
+            ? practice ? "Nice. That's recorded in DeepTutor and pushes your next review date out."
+              : gate.review ? "Every concept in this session is paid and recorded. Pull requests blocked on this review re-check by themselves." : "The check on your pull request is green. You can merge."
+            : gate.review ? "Concepts you got right are paid. The ones below stay open and come back in your next session, which is being prepared now."
             : `Below are the questions you missed, with feedback.${isLatest && !stalled && !attempt.remedialError && gate.status === "owed" ? " A short lesson on them is next, then a retake with fresh questions." : ""}`}
           {attempt.shortConcepts?.length ? ` Your written answer was too short for: ${attempt.shortConcepts.join(", ")}.` : ""}
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-          {attempt.passed && !practice && <Button size="lg" asChild><a href={prUrl(gate)} target="_blank" rel="noreferrer">Back to the pull request <ArrowRight /></a></Button>}
+          {attempt.passed && !practice && !gate.review && <Button size="lg" asChild><a href={prUrl(gate)} target="_blank" rel="noreferrer">Back to the pull request <ArrowRight /></a></Button>}
           {!attempt.passed && isLatest && gate.status === "owed" && stalled && (
             <Button size="lg" onClick={() => post("exam").then(reload)}><RotateCcw /> Prepare the retake</Button>
           )}

@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppBar, ErrorDetails, Page } from "@/components/chrome";
 import { Lesson } from "@/components/lesson";
 import { Overview } from "@/components/overview";
+import { ReviewOverview } from "@/components/review";
 import { Grading, Results } from "@/components/results";
 import { Rules } from "@/components/rules";
 import { Runner } from "@/components/runner";
@@ -34,7 +35,7 @@ export default function App() {
     if (graded > lastGraded) { setLastGraded(graded); setResultsFor(graded); setView("results"); window.scrollTo({ top: 0 }); }
   }, [gate, lastGraded]);
 
-  useEffect(() => { document.title = gate ? `${gate.title || "Pull request"} · Exam` : "continuous-intelligence"; }, [gate]);
+  useEffect(() => { document.title = gate ? (gate.review ? gate.title : `${gate.title || "Pull request"} · Exam`) : "continuous-intelligence"; }, [gate]);
 
   if (!gate) return (
     <>
@@ -57,10 +58,11 @@ export default function App() {
   } else if (view === "exam") {
     if (e.status === "grading") body = <Grading activity={e.activity} />;
     else if (inExam) body = <Runner key={e.open!.n} gate={gate} attempt={e.open!} skew={skew} reload={reload} />;
-    else if (!e.open && e.history.length && (gate.status === "passed" || e.history.at(-1)?.passed === false))
+    else if (!e.open && e.history.length && (gate.status === "passed" || (e.history.at(-1)?.passed === false && !gate.review)))
       body = <Results gate={gate} attempt={e.history.at(-1)!} onBack={() => go("overview")} onRetake={() => go("exam")} onLesson={() => go("lesson")} reload={reload} />;
     else body = <Rules gate={gate} reload={reload} onBack={() => go("overview")} />;
-  } else body = <Overview gate={gate} onExam={() => go("exam")} onLesson={() => go("lesson")} onResults={(n) => { setResultsFor(n); go("results"); }} />;
+  } else if (gate.review) body = <ReviewOverview gate={gate} reload={reload} onExam={() => go("exam")} onLesson={() => go("lesson")} onResults={(n) => { setResultsFor(n); go("results"); }} />;
+  else body = <Overview gate={gate} onExam={() => go("exam")} onLesson={() => go("lesson")} onResults={(n) => { setResultsFor(n); go("results"); }} />;
 
   return (
     <TooltipProvider>

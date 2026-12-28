@@ -27163,7 +27163,7 @@ function loadPolicy(repoRoot) {
 // src/core/git.ts
 import { execFileSync } from "node:child_process";
 function git(cwd, args) {
-  return execFileSync("git", ["-c", "safe.directory=*", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync("git", ["-c", "safe.directory=*", ...args], { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 function tryGit(cwd, args) {
   try {

@@ -33,6 +33,7 @@ Prefer the strict version, an exam before every merge? Set `gate: per-pr` in the
   - [5. Run the App](#5-run-the-app)
   - [6. Turn it on in a repository](#6-turn-it-on-in-a-repository)
   - [7. Keep it running](#7-keep-it-running-systemd)
+- [Learn anything](#learn-anything)
 - [Configuration](#configuration)
 - [Operating DeepTutor](#operating-deeptutor)
 - [Trust model and limits](#trust-model-and-limits)
@@ -90,9 +91,11 @@ Resources: DeepTutor and Redis need roughly 1–2 GB of RAM and a few GB of disk
 git clone https://github.com/factory-level/continuous-intelligence.git
 cd continuous-intelligence
 npm install
-npm run build     # bundles dist/cli.js and builds the exam web app into dist/web
-npm link          # optional: puts `continuous-intelligence` on your PATH
+npm run install:cli     # builds, then installs `continuous-intelligence` and `learn`
+continuous-intelligence --help
 ```
+
+Both commands work from any folder. They are a copy, so they keep working if you move or delete this checkout. After `git pull`, run `npm run install:cli` again to update it. To remove it: `npm uninstall -g continuous-intelligence`. (Working on the code? `npm run build && npm link` points the command at your checkout instead.)
 
 Check that Claude Code works non-interactively, because the App shells out to it:
 
@@ -116,15 +119,19 @@ DeepTutor writes the lessons, runs the exams (in mimic mode), grades written ans
 cd deploy/deeptutor
 docker compose up -d
 
-# Point DeepTutor's LLM at your Claude Code login (provider: claude_code, model: sonnet).
+# Point DeepTutor's LLM at your Claude Code login (provider: claude_code), then restart it: a running
+# DeepTutor keeps its old model settings.
 docker cp setup.json ci-deeptutor-deeptutor-1:/tmp/setup.json
 docker exec -u deeptutor -e HOME=/home/deeptutor ci-deeptutor-deeptutor-1 \
   python -m deeptutor_cli config apply /tmp/setup.json --home /app
+docker compose restart deeptutor
 
 # Health check: prints {"status":"ready"}
 curl -s http://127.0.0.1:8001/health/ready
 cd -
 ```
+
+> **Use the full model name** (`claude-sonnet-5-6`), not `sonnet`. DeepTutor doesn't recognise the short name and assumes it can hold very little, so it silently throws away everything the tutor reads, including your own material. `learn` warns you if this is the case.
 
 Open <http://127.0.0.1:3782> to see DeepTutor's own UI. That's where lessons can be continued, and where practice and reviews happen.
 
@@ -191,6 +198,8 @@ Open a pull request. Within about a minute the check reads **"Added to your week
 
 ### 7. Keep it running (systemd)
 
+`learn setup` does all of this for you. By hand:
+
 DeepTutor's containers restart on their own (`restart: unless-stopped`). For the App and the webhook forwarder, use user services:
 
 ```ini
@@ -231,6 +240,54 @@ systemctl --user daemon-reload
 systemctl --user enable --now continuous-intelligence-app continuous-intelligence-smee
 loginctl enable-linger "$USER"     # keep user services running when you're logged out
 ```
+
+## Learn anything
+
+DeepTutor isn't only for your pull requests. `learn` puts any topic into it directly, with or without your own material. It needs only steps 1 and 2 above (the CLI and DeepTutor), not the GitHub App.
+
+```bash
+# Just a goal
+learn "How TCP congestion control works"
+
+# Taught from your own material: files, folders, repos, web pages, PDFs, YouTube links
+learn "Understand the Raft paper" --from https://raft.github.io/raft.pdf --from ~/notes/raft
+
+learn add raft ~/code/my-raft/src   # more material: extends the map, keeps your progress
+learn sync                          # re-read files and pages that changed
+learn list                          # progress, reviews due, what's next, links
+learn remove "Understand the Raft paper" --yes   # full name or id: deletes the topic and its progress
+```
+
+`learn --help` lists the rest (`--name`, `--cover`, `--no-outline`). `learn` is short for `continuous-intelligence learn`, which also works. Without installing the CLI, `npm run learn -- …` does the same from this checkout; keep the `--`, or npm takes the options for itself.
+
+### Every day
+
+```bash
+learn today                      # what's due everywhere: topics, pull requests, weekly review
+learn review                     # answer due reviews in the terminal (q stops; answers so far are saved)
+learn later "how DNS TTLs work"  # save an idea or a link in a second
+learn inbox                      # what you saved, plus ideas from your AI coding sessions
+learn start 2                    # turn inbox item 2 into a small topic (at most 5 objectives; --full for a full map)
+```
+
+`learn setup` runs the rest in the background with systemd: the GitHub App and its webhook forwarder (if registered), a daily reminder at 09:00 (`--at 08:30` to change it), and a nightly backup. `learn setup --remove` stops them. Run it from the installed command, not from a checkout you might move.
+
+- **Reminders** are desktop notifications, and only appear when something is due. For your phone, add `CI_NTFY_URL=https://ntfy.sh/<a long random name>` to `~/.config/continuous-intelligence/app/env`. The message holds counts only, never topic or repository names.
+- **Ideas from your coding sessions.** Once a day, `learn` reads the last day or two of Claude Code sessions you typed in yourself, and suggests up to three concepts. What you and Claude said is sent to Claude again; tool output is left out, and anything that looks like a password or key is removed. Nothing becomes a topic until you `start` it.
+- **On your phone.** `learn phone` opens DeepTutor and your weekly review to your own devices through [Tailscale](https://tailscale.com), never to the internet. DeepTutor has no login, so it stops if other people's devices are on your network.
+- **Is it working?** `learn check --start` leaves one in four concepts you prove in pull requests out of re-checks for eight weeks, chosen at random. `learn check` then tests both groups once a month, at least four weeks after you proved them. DeepTutor topics aren't part of this. It takes months to show anything.
+- **Backups** go to `~/.local/share/continuous-intelligence/backups/` (the last 14 are kept). DeepTutor pauses for a moment while files are copied, and every archive is unpacked and its databases checked. They are on the same disk: use `CI_BACKUP_DIR` or `learn backup --to <folder>` for another one. `learn restore <file> --yes` puts one back and moves the current data aside. The App's private key is not included.
+
+### Topics
+
+Each topic becomes a **mastery path**: a map of objectives. Open the link it prints, close the sponsor pop-up if DeepTutor shows one, choose **Begin first waypoint** and pick a card. If the tutor stops after an objective, say "next". DeepTutor probes each objective first, so you can test out of what you already know, then teaches the rest and schedules reviews.
+
+- **What it reads.** Text and code, PDF, Word, PowerPoint, Excel, EPUB, web pages and YouTube transcripts. Folders skip git-ignored files, lockfiles, binaries and files whose names look like credentials. That check only sees names, so don't point `learn` at a folder with secrets in it. A git-ignored folder you name yourself is read.
+- **How much.** Up to 16 parts of about 36,000 characters per topic, which is what DeepTutor's tutor can read. Over that, `learn` stops and says which source is too big. It never cuts your material silently.
+- **Where it goes.** Your material is stored in your own DeepTutor and sent to Claude when you're taught from it. Pass `--workspace <id>` to use a workspace other than DeepTutor's default.
+- **Keeping it current.** `sync` updates the text, but objectives keep their old wording; it lists the ones to check. A page saved in DeepTutor's Reading library is read from there, not downloaded again.
+- **Your notes are safe.** `sync` and `remove` keep any notebook you've added your own notes to. `remove` leaves your chats and their practice questions in DeepTutor.
+- **What it doesn't do.** These topics never block a merge, and they don't count as proven for your pull requests.
 
 ## Configuration
 
@@ -314,7 +371,7 @@ Path filters:
 
 - **Security.** DeepTutor runs with its own auth off. Anyone who can reach ports 8001 or 3782 is its admin, so **keep them bound to `127.0.0.1`**. Never expose them through your webhook tunnel. Only the App's `/webhook` should be public.
 - **Who uses it.** One instance serves every repository. Each repository gets its own DeepTutor workspace and chat sessions. Your learning record lives in one learner workspace, so what you prove in one repo counts in all of them.
-- **Back up** `deploy/deeptutor/data/` (your learning record) and `~/.local/share/continuous-intelligence/app/` (checks and exam history). Both are plain files; stop the containers for a consistent copy.
+- **Back up** with `learn backup`, or nightly with `learn setup` (see [Every day](#every-day)). It covers DeepTutor's data, the App's checks and exam history, and your inbox.
 - **Update** by changing the pinned `image:` in `deploy/deeptutor/compose.yml` (its comment shows how to get the digest), then `docker compose pull deeptutor && docker compose up -d deeptutor` in `deploy/deeptutor/`. That recreates only DeepTutor and keeps `./data`; never use `down -v`. Re-run the `config apply` step if a new version resets settings.
 - **Logs:** `docker compose logs -f deeptutor`. The App logs to stdout, one line per check transition, for example `owner/repo#12 @abc1234 → owed`.
 - **If DeepTutor is down,** checks show "Something went wrong. Click Re-evaluate to try again". Exams and grading fall back to `claude -p` where they can.

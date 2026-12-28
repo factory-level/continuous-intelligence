@@ -20,7 +20,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "../..");
 const DT_API = process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001";
 const WORKSPACES = process.env.CI_DEEPTUTOR_WORKSPACES ?? join(ROOT, "deploy/deeptutor/data/user/workspace");
-const APP_PORT = 7430, GH_PORT = 7431, APP_ID = "777", SECRET = `whsec-${Date.now()}`;
+const APP_PORT = 7440, GH_PORT = 7441, APP_ID = "777", SECRET = `whsec-${Date.now()}`;
 const OWNER = process.env.CI_E2E_LEARNER ?? `e2e-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
 const APP = `http://127.0.0.1:${APP_PORT}`, GH = `http://127.0.0.1:${GH_PORT}`;
 const home = mkdtempSync(join(tmpdir(), "ci-app-e2e-"));

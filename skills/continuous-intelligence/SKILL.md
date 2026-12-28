@@ -1,6 +1,6 @@
 ---
 name: continuous-intelligence
-description: Use when a developer's pull request is blocked by the continuous-intelligence check ("Take a short exam to merge"), or they ask what they need to understand before merging AI-written code. Explains the ideas the diff depends on and helps them prepare for the exam. Never answers the exam for them.
+description: Use when a developer's pull request is blocked by the continuous-intelligence check ("Take a short exam to merge"), or they ask what they need to understand before merging AI-written code. Explains the ideas the diff depends on and helps them prepare for the exam. Also use when they want to learn any topic, or add notes, docs, a repo or a link to DeepTutor. Never answers the exam for them.
 ---
 
 # Continuous Intelligence: what do I need to understand before merging?
@@ -18,6 +18,10 @@ The `continuous-intelligence` check lists the topics this pull request depends o
    - Point them to DeepTutor for follow-up questions.
 4. When they're ready, they open the Details link and press **Begin**. The exam is timed, and the server enforces the limit.
 5. If they don't pass, the results page has a lesson on what they missed, then a retake with fresh questions. Go back to step 3 on those topics.
+
+## When they want to learn something else
+
+`learn "<goal>" [--from <file|folder|url>]...` puts any topic into DeepTutor and prints a link. `learn add <topic> <source>...` adds material, `learn sync` refreshes it, and `learn list` shows progress and reviews due. `learn later "<idea>"` saves an idea without building a topic, and `learn today` shows what is due. Never run `learn review` or `learn check` for them, because those record what *they* know. Run `learn list` first: add to an existing topic rather than making a near-duplicate. `learn remove` needs the topic's id or full name. Only run it when they ask, because it deletes their progress.
 
 ## Rules
 

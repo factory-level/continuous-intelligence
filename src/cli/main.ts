@@ -17,6 +17,10 @@ import { evaluate, finalize, gradeOne, minExplanationChars, planConcepts, type G
 import { createTutor } from "../tutor/server.js";
 import { DeepTutor } from "../tutor/deeptutor.js";
 import { deepTutorProvider, recordAttempt } from "../providers/deeptutor.js";
+import { DAILY } from "./daily.js";
+import { loadSharedEnv } from "../learn/home.js";
+import { formatTopics, LEARN, Learn, type Topic } from "../learn/learn.js";
+import pkg from "../../package.json" with { type: "json" };
 
 const CONFIG_DIR = join(homedir(), ".config", "continuous-intelligence");
 const SECRET_FILE = join(CONFIG_DIR, "secret");
@@ -24,6 +28,14 @@ const SECRET_FILE = join(CONFIG_DIR, "secret");
 const HELP = `continuous-intelligence — Continuous Intelligence Continuous Development
 
 Commands:
+  learn     "<anything you want to learn>" [--from <file|folder|url>]... [--cover <subtopic>]... [--name <title>] [--no-outline]
+            puts the topic into DeepTutor: a map of objectives it teaches, tests and reviews with you
+  learn     add <topic> <file|folder|url>...    teach from more material (new material extends the map; progress is kept)
+  learn     sync [<topic>]                      re-read the files and pages behind a topic (or all of them)
+  learn     today | review | later | inbox | check | backup | phone | setup    everyday use: see "learn --help"
+  learn     list [--json]                       every topic: progress, reviews due, what's next
+  learn     remove <id or full name> --yes      delete a topic, its progress and its notebooks
+            all: [--deeptutor-api <url>] [--deeptutor-ui <url>] [--workspace <DeepTutor workspace id>]
   concepts  [--base <ref>] [--provider claude|offline] [--json]
   assess    --pr <n> [--level light|medium|comprehensive] [--base <ref>] [--vault <dir>]
             [--provider claude|offline] [--answers <file.json>] [--learner <name>]
@@ -46,9 +58,47 @@ Commands:
             local stand-in for github.com (PRs, check runs, webhooks, a required-check ruleset)
 
 Environment: CI_SECRET (signing secret), CI_OBSIDIAN_VAULT, CI_PROVIDER, CI_CLAUDE_MODEL,
-             CI_TUTOR_PORT, CI_TUTOR_HOST, CI_TUTOR_URL, CI_TUTOR_HOME`;
+             CI_TUTOR_PORT, CI_TUTOR_HOST, CI_TUTOR_URL, CI_TUTOR_HOME,
+             CI_DEEPTUTOR_API, CI_DEEPTUTOR_UI, CI_DEEPTUTOR_TOKEN
 
-const { values: opt, positionals } = parseArgs({
+"learn" is also a command of its own: learn "<goal>", learn list, learn --help.
+--version prints the version.`;
+
+const LEARN_HELP = `Put anything you want to learn into DeepTutor.
+
+Usage: ${LEARN} ...
+
+Every day
+  today                                    what's due, everywhere, with links
+  review                                   answer due reviews here in the terminal
+  later "<idea or link>"                   save something for later
+  inbox                                    what you saved, and ideas from your coding sessions
+  start <number> [--full]                  turn an inbox item into a small topic
+  drop <number>                            remove an inbox item
+
+Topics
+  "<goal>" [--from <file|folder|url>]...   start a topic (--small: at most 5 objectives)
+  add <topic> <file|folder|url>...         add material; your progress is kept
+  sync [topic]                             re-read files and pages that changed
+  list                                     progress, reviews and links
+  remove <id or full name> --yes           delete a topic and its progress
+
+Now and then
+  check [--start]                          monthly: do you remember more with re-checks than without?
+  sessions                                 look for ideas in your recent Claude Code sessions (runs daily)
+  backup [--to <folder>] [--keep <n>]      back up your learning record (runs nightly)
+  restore <backup file> --yes              put a backup back
+  phone [--off]                            open DeepTutor and your weekly review on your phone (Tailscale)
+  setup [--owner <login>] [--at 09:00]     run the App, reminders and backups in the background
+  setup --remove                           stop them
+
+  --name <name>        what to call the topic
+  --cover <subject>    something the map must include (repeatable)
+  --no-outline         skip the map; plan it with the tutor instead
+  --workspace <id>     a DeepTutor workspace other than the default
+  --json               machine-readable output`;
+
+const parse = () => parseArgs({
   allowPositionals: true,
   options: {
     pr: { type: "string" }, level: { type: "string" }, base: { type: "string" }, vault: { type: "string" },
@@ -57,11 +107,19 @@ const { values: opt, positionals } = parseArgs({
     owner: { type: "string" }, offline: { type: "boolean" }, "public-key": { type: "string" }, "webhook-url": { type: "string" }, home: { type: "string" }, org: { type: "string" }, name: { type: "string" },
     port: { type: "string" }, backend: { type: "string" }, "deeptutor-api": { type: "string" }, "deeptutor-ui": { type: "string" }, "deeptutor-workspaces": { type: "string" }, host: { type: "string" }, "public-url": { type: "string" },
     project: { type: "string" },
+    from: { type: "string", multiple: true }, cover: { type: "string", multiple: true }, "no-outline": { type: "boolean" }, workspace: { type: "string" }, yes: { type: "boolean" },
+    small: { type: "boolean" }, full: { type: "boolean" }, to: { type: "string" }, keep: { type: "string" }, at: { type: "string" }, off: { type: "boolean" }, start: { type: "boolean" }, remove: { type: "boolean" },
     /** Live e2e tests only (src/dev/test-clock.ts): shift the learning-debt clock by the days in this file. */
     "test-clock-file": { type: "string" },
-    help: { type: "boolean", short: "h" },
+    help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
 });
+const { values: opt, positionals } = (() => { try { return parse(); } catch (e) { console.error(`${(e as Error).message.split(". To specify")[0]}\nSee --help.`); return process.exit(2); } })();
+// Without "--", npm keeps the options for itself and passes on the rest.
+if (process.env.npm_lifecycle_event === "learn") {
+  const eaten = (["from", "cover", "name", "no-outline", "small", "full", "to", "keep", "at", "yes"] as const).find((k) => process.env[`npm_config_${k.replace("-", "_")}`] && opt[k] === undefined);
+  if (eaten) { console.error(`npm took --${eaten} for itself. Put "--" first: npm run learn -- "<goal>" --${eaten} ...`); process.exit(2); }
+}
 
 const repoRoot = () => git(process.cwd(), ["rev-parse", "--show-toplevel"]);
 const die = (msg: string): never => { console.error(`error: ${msg}`); process.exit(2); };
@@ -359,7 +417,64 @@ async function cmdDebt() {
   console.log(opt.json ? JSON.stringify(rows, null, 2) : formatDebtStatus(rows));
 }
 
-const commands: Record<string, () => unknown> = { app: cmdApp, debt: cmdDebt, "fake-github": cmdFakeGithub, tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
+async function cmdLearn() {
+  if (positionals.length === 1) { console.error(LEARN_HELP); process.exit(2); }
+  loadSharedEnv();
+  const dt = new DeepTutor({
+    apiUrl: (opt["deeptutor-api"] ?? process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001").replace(/\/+$/, ""),
+    uiUrl: opt["deeptutor-ui"] ?? process.env.CI_DEEPTUTOR_UI ?? "http://127.0.0.1:3782",
+    workspaceHostDir: "", token: process.env.CI_DEEPTUTOR_TOKEN,
+  });
+  const online = async () => { if (!(await dt.health())) die(`DeepTutor is not reachable at ${dt.o.apiUrl}. Start it from your continuous-intelligence checkout: cd deploy/deeptutor && docker compose up -d`); };
+  const daily = DAILY[positionals[1]];
+  if (daily) return daily({ opt, rest: positionals.slice(2), learn: new Learn(dt, { ws: opt.workspace, log: (m) => console.error(m) }), online,
+    topicLine: (t) => console.log(formatTopics([t], (x) => `${dt.o.uiUrl.replace(/\/+$/, "")}/learning/mastery/${x.path_id}`)) });
+  await online();
+  const stop = new AbortController();
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => {
+    if (stop.signal.aborted) process.exit(130);
+    console.error("stopping and cleaning up (press again to quit at once)");
+    process.exitCode = 130; stop.abort(new Error("stopped"));
+  });
+  const learn = new Learn(dt, { ws: opt.workspace, signal: stop.signal, log: (m) => console.error(m) });
+  const [, sub, ...rest] = positionals;
+  const summary = (t: Topic) => console.log(opt.json ? JSON.stringify(t, null, 2) : formatTopics([t], (x) => learn.link(x)));
+  const outline = !opt["no-outline"];
+  if (sub !== "remove") await learn.checkModel();
+  if (sub === "list") {
+    const all = await learn.list();
+    if (opt.json) return console.log(JSON.stringify(all, null, 2));
+    const reviews = new Map(await Promise.all(all.map(async (t) => [t.path_id, await learn.nextReview(t).catch(() => undefined)] as const)));
+    return console.log(formatTopics(all, (t) => learn.link(t), reviews));
+  }
+  if (sub === "add") {
+    const r = await learn.add(await learn.find(rest[0] ?? die("usage: learn add <topic> <file|folder|url>...")), [...rest.slice(1), ...(opt.from ?? [])], { outline, mustCover: opt.cover });
+    console.error(`${r.added} added, ${r.refreshed} refreshed, ${r.unchanged} unchanged`);
+    return summary(r.topic);
+  }
+  if (sub === "sync") {
+    const topics = rest[0] ? [await learn.find(rest[0])] : await learn.list();
+    for (const t of topics) {
+      const r = await learn.sync(t).catch((e: Error) => { if (stop.signal.aborted) throw e; console.error(`${t.name}: not updated: ${e.message}`); process.exitCode = 1; });
+      if (r) console.log(`${t.name}: ${r.refreshed} refreshed, ${r.unchanged} unchanged${r.missing.length ? `, ${r.missing.length} could not be read` : ""}`);
+      if (r?.missing.length) process.exitCode = 1;
+    }
+    return;
+  }
+  if (sub === "remove") {
+    const t = await learn.find(rest[0] ?? die("usage: learn remove <topic id or full name> --yes"), true);
+    if (!opt.yes) die(`this deletes "${t.name}" and its progress (${t.map.counts.mastered}/${t.map.counts.total} mastered). Add --yes to confirm.`);
+    await learn.remove(t);
+    return console.log(`Removed "${t.name}". Your chats about it and any practice questions from them are still in DeepTutor; delete those there.`);
+  }
+  if (rest.length) die(`put the goal in quotes: learn "${[sub, ...rest].join(" ")}"`);
+  summary(await learn.create(sub, { name: opt.name, from: opt.from, mustCover: opt.cover, outline, small: opt.small }));
+}
+
+const commands: Record<string, () => unknown> = { app: cmdApp, debt: cmdDebt, learn: cmdLearn, "fake-github": cmdFakeGithub, tutor: cmdTutor, concepts: cmdConcepts, assess: cmdAssess, course: cmdCourse, status: cmdStatus, secret: cmdSecret };
 const cmd = positionals[0];
-if (opt.help || !cmd || !commands[cmd]) { console.log(HELP); process.exit(cmd && !opt.help ? 2 : 0); }
+if (opt.version) { console.log(pkg.version); process.exit(0); }
+if (cmd && !commands[cmd]) { console.error(`unknown command "${cmd}". See: continuous-intelligence --help`); process.exit(2); }
+if (opt.help && cmd === "learn") { console.log(LEARN_HELP); process.exit(0); }
+if (opt.help || !cmd) { console.log(HELP); process.exit(0); }
 try { await commands[cmd](); } catch (e) { die((e as Error).message); }

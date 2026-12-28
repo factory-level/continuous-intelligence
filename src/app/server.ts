@@ -21,7 +21,7 @@ import { LEVEL_SPECS, levelFromLabels, rank, type AssessedLevel } from "../core/
 import { WEEKLY_DEFAULTS, type Cadence, DEFAULT_POLICY, POLICY_FILE, STATE_DIR, cadenceDiff, cadenceOf, filterDiff, gateMode, hasPathFilter, parsePolicy, projectOf, type Policy } from "../core/policy.js";
 import type { Concept, Provider, Question } from "../providers/types.js";
 import { renderMarkdown } from "../tutor/ui.js";
-import { DebtStore, accrue, alwaysAllowed, localDate, freezeBalance, instants, openItems, paidConcepts, selectSession, shortDate, standing, useFreeze, type DebtFile, type DebtItem } from "./debt.js";
+import { DebtStore, accrue, alwaysAllowed, localDate, freezeBalance, instants, openItems, paidConcepts, selectSession, shortDate, standing, freezeWouldNotHelp, useFreeze, type DebtFile, type DebtItem } from "./debt.js";
 import type { ExamService } from "./exam.js";
 import { verifyWebhook, type CheckRunInput, type GitHubApp } from "./github.js";
 import type { Ledger } from "./ledger.js";
@@ -49,6 +49,8 @@ export interface AppOptions {
   concurrency?: number;
   /** Overrides the level's exam time limit (tests). */
   timeLimitMs?: number;
+  /** Concepts left out of re-checks for the monthly memory check (src/app/retention.ts). */
+  heldOut?: (learner: string, concept: string, passedAt?: string) => boolean;
   /** Built web app (index.html + assets). Defaults to dist/web next to the running bundle. */
   webDir?: string;
   /** The clock for learning-debt dates (tests move it). Exam deadlines use the real clock. */
@@ -250,7 +252,7 @@ export function createApp(o: AppOptions) {
     }
     if (failed) return done("success", "Analysis failed. Ready to merge",
       `No learning debt was recorded for this push: the analysis failed.${errorNote}${s?.open ? `\n\nOpen debt for **${d.project}**: ${s.open}.` : ""}${warning}\n\n[Open the weekly review](${reviewUrl})\n${warn}`);
-    const added = d.added.length;
+    const added = f ? d.added.filter((id) => f.items.some((i) => i.status === "open" && i.concept === id)).length : d.added.length; // paid-off ones no longer count
     const owedHere = g.concepts.filter((x) => g.owed.includes(x.id));
     const due = f && added ? f.items.find((i) => i.status === "open" && d.added.includes(i.concept))?.dueDate : undefined;
     const head = added ? `${n(added)} added to this week's review for **${d.project}**${due ? ` (due ${shortDate(due)})` : ""}. Open debt: ${s?.open ?? added}.`
@@ -361,6 +363,7 @@ export function createApp(o: AppOptions) {
    * Weekly mode: owed concepts become debt items on the learning project (one open item per concept), and the
    * check is green unless the project's review is overdue. A PR is never blocked by the debt it adds itself.
    */
+  const following = new Set<string>();
   async function reckonWeekly(g: Gate) {
     const project = projectOf(g.policy, g.repo);
     const c = cadenceOf(g.policy);
@@ -368,7 +371,10 @@ export function createApp(o: AppOptions) {
     const f = debts.load(project, g.author, now);
     const changes = f.cadence ? cadenceDiff({ ...WEEKLY_DEFAULTS, ...f.cadence }, c) : [];
     const from = f.cadenceFrom;
-    f.cadence = c; f.cadenceFrom = g.repo;
+    // A re-check started by resync only follows the project's state. If it could also change that state, two repos
+    // whose settings disagree about blocking would re-check each other forever.
+    const follows = following.has(`${g.repo}#${g.pr}`);
+    if (!follows) { f.cadence = c; f.cadenceFrom = g.repo; }
     const level = assessedLevel(g);
     const added = accrue(f, g.concepts.filter((x) => g.owed.includes(x.id)).map((x) => ({ concept: x.id, title: x.title, summary: x.summary,
       repo: g.repo, pr: g.pr, headSha: g.headSha, level, accruedAt: new Date(now).toISOString() })), c);
@@ -385,7 +391,7 @@ export function createApp(o: AppOptions) {
     if (added.length) background(() => pregenerate(f, added, g, c));
     await finish(g, s.blocked && !g.debt.allowedBy ? "blocked" : g.owed.length ? "deferred" : "satisfied");
     // The project just became blocked (or unblocked): its other open PRs follow.
-    if (flipped) await resync(project, g.author);
+    if (flipped && !follows) await resync(project, g.author);
   }
 
   /**
@@ -476,7 +482,12 @@ export function createApp(o: AppOptions) {
     g.course = { status: "generating", lessons: [] }; save(g);
     background(async () => {
       try {
-        const focus = g.owed.length ? g.concepts.filter((c) => g.owed.includes(c.id)) : g.concepts;
+        // The exam covers only the key concepts, but the lesson teaches every one not proven yet: code that depends on
+        // an idea nobody mentioned is how a learner ends up confidently wrong. Examined ones come first.
+        const proven = new Set(g.known.filter((k) => k.known).map((k) => k.conceptId));
+        const unproven = g.concepts.filter((c) => !proven.has(c.id));
+        const owed = (c: { id: string }) => g.owed.includes(c.id);
+        const focus = unproven.length ? [...unproven.filter(owed), ...unproven.filter((c) => !owed(c))] : g.concepts;
         g.course.lessons = await heavy(() => prov(g).generateCoursework(focus, assessedLevel(g), { diff: g.diff, files: g.files }));
         g.course.status = "ready";
       } catch (e) { g.course.status = "error"; g.course.error = (e as Error).message; }
@@ -500,7 +511,17 @@ export function createApp(o: AppOptions) {
     g.exam.status = "ready"; g.exam.activity = undefined; save(g);
   }
 
+  /** After a grading error the answers are still saved: grade them again rather than losing the exam. */
+  function regrade(g: Gate): boolean {
+    const a = g.exam.attempts.at(-1);
+    if (g.exam.status !== "error" || !a || a.graded || !a.submittedAt) return false;
+    g.exam.status = "grading"; g.exam.error = undefined; save(g);
+    background(() => grade(g, a.draft ?? {}));
+    return true;
+  }
+
   function startExam(g: Gate): string | undefined {
+    if (regrade(g)) return undefined;
     if (!["owed", "satisfied", "passed"].includes(g.status)) return `this check is ${g.status}`;
     if (g.exam.status === "generating" || g.exam.status === "grading") return undefined;
     const open = g.exam.attempts.at(-1);
@@ -528,6 +549,7 @@ export function createApp(o: AppOptions) {
     const attempt = g.exam.attempts.at(-1)!;
     const level = assessedLevel(g);
     const ctx = { repo: g.repo, pr: g.pr, headSha: g.headSha };
+    let recorded = false;
     try {
       g.exam.activity = "Grading your answers"; save(g);
       const graded = await heavy(() => gradeAll(prov(g), attempt.questions, answers));
@@ -539,11 +561,13 @@ export function createApp(o: AppOptions) {
       if (out.passed) {
         // The pass must reach the ledger: it is what makes later PRs skip these concepts.
         await o.ledger.recordPass(g.author, ctx, covered, level, out.score);
+        recorded = true;
         g.exam.status = "ready"; g.exam.activity = undefined;
         if (!g.exam.practice) { g.passedLevel = level; g.known = [...(await o.ledger.lookup(g.author, g.concepts.map((c) => c.id), level)).values()]; await finish(g, "passed"); }
         else { g.known = [...(await o.ledger.lookup(g.author, g.concepts.map((c) => c.id), level)).values()]; save(g); }
         return;
       }
+      recorded = true;
       g.exam.activity = "Writing a lesson on what you missed"; save(g);
       // The lesson on what was missed is helpful but optional: never let it block the retake.
       try { attempt.remedial = await heavy(() => prov(g).generateCourse(covered, out.misses.map((m) => ({ question: m.question, answer: m.answer, feedback: m.feedback })), { diff: g.diff, files: g.files })); }
@@ -552,6 +576,7 @@ export function createApp(o: AppOptions) {
       g.exam.activity = "Preparing fresh questions for your retake";
       await makeAttempt(g);
     } catch (e) {
+      if (!recorded) delete attempt.graded; // not saved in the ledger yet: a retry grades the same answers again
       g.exam.status = "error"; g.exam.error = (e as Error).message; g.exam.activity = undefined; save(g);
       log(`${g.repo}#${g.pr} exam error: ${g.exam.error}`);
     }
@@ -586,7 +611,9 @@ export function createApp(o: AppOptions) {
     const paid = paidConcepts(f);
     // Spaced re-checks: concepts paid in this project that the ledger says are due again (or lapsed).
     const paidStatus = paid.length ? await o.ledger.lookup(learner, paid.map((i) => i.concept), "light") : new Map();
-    const due = paid.filter((i) => { const k = paidStatus.get(i.concept); return !k || !k.known || k.refresher; }).map((i) => i.concept);
+    // Lapsed ones first, then the most overdue.
+    const dueAt = (id: string) => { const k = paidStatus.get(id); return k?.known ? k.dueAt ?? 0 : 0; };
+    const due = paid.filter((i) => { const k = paidStatus.get(i.concept); return !k || !k.known || (k.refresher && !o.heldOut?.(learner, i.concept, k.passedAt)); }).map((i) => i.concept).sort((a, b) => dueAt(a) - dueAt(b));
     const sel = selectSession(f, c, due);
     const byId = new Map(f.items.map((i) => [i.concept, i] as const));
     for (const i of sel.items) byId.set(i.concept, i);
@@ -609,8 +636,27 @@ export function createApp(o: AppOptions) {
     save(g);
   }
 
+  /**
+   * A session is put together right after the last one, so debt can arrive before it is begun. Passing it would then
+   * leave overdue items unpaid. If it hasn't begun, drop it (its questions go back to their items) and pick again.
+   */
+  function dropStaleSession(g: Gate) {
+    const a = g.exam.attempts.at(-1);
+    if (g.exam.status !== "ready" || !a || a.graded || a.startedAt) return;
+    const f = debts.load(g.review!.project, g.review!.learner, clock());
+    if (selectSession(f, f.cadence ?? WEEKLY_DEFAULTS, []).items.every((i) => g.owed.includes(i.concept))) return;
+    for (const i of openItems(f)) {
+      const back = a.questions.filter((q) => q.conceptId === i.concept);
+      if (!back.length || (i.questions?.length && i.questionsLevel !== g.level)) continue;
+      i.questions = [...back, ...(i.questions ?? [])]; i.questionsLevel = assessedLevel(g);
+    }
+    debts.save(f);
+    g.exam.attempts.pop(); g.exam.status = "none"; save(g);
+  }
+
   /** Picks the session and starts writing its exam in the background, so it is ready when the learner gets there. */
   async function prepareReview(g: Gate) {
+    dropStaleSession(g);
     if (reviewBusy(g)) return;
     await refreshSession(g);
     if (g.status === "owed" && g.exam.status !== "error") startExam(g);
@@ -649,6 +695,7 @@ export function createApp(o: AppOptions) {
     const attempt = g.exam.attempts.at(-1)!;
     const level = assessedLevel(g);
     const { project, learner } = g.review!;
+    let recorded = false;
     try {
       g.exam.activity = "Grading your answers"; save(g);
       const graded = await heavy(() => gradeAll(prov(g), attempt.questions, answers));
@@ -668,18 +715,24 @@ export function createApp(o: AppOptions) {
           ?? f.items.filter((i) => i.concept === c.id).sort((a, b) => (a.paidAt ?? "").localeCompare(b.paidAt ?? "")).at(-1);
         if (!item) continue;
         if (item.status === "open") item.attempts++;
-        if (!out.passed) { if (item.status === "open") item.lastFailedAt = stamp; continue; }
+        if (!out.passed) {
+          if (item.status === "open") item.lastFailedAt = stamp;
+          else await o.ledger.recordLapse(learner, c.id); // a missed re-check: owed again
+          continue;
+        }
         // Recorded exactly as a passed per-PR exam is, so DeepTutor's spaced repetition sees it.
         await o.ledger.recordPass(learner, { repo: item.repo, pr: item.pr, headSha: item.headSha }, [c], level, out.score);
         if (item.status === "open") { item.status = "paid"; item.paidAt = stamp; }
       }
       debts.save(f);
+      recorded = true;
       g.exam.status = "ready"; g.exam.activity = undefined; save(g);
       log(`review ${project} @${learner}: paid ${passedIds.length}/${covered.length}`);
       await resync(project, learner);
       // Misses stay open and come back in the next session, which is put together straight away.
       await prepareReview(g);
     } catch (e) {
+      if (!recorded) delete attempt.graded;
       g.exam.status = "error"; g.exam.error = (e as Error).message; g.exam.activity = undefined; save(g);
       log(`review ${project} exam error: ${g.exam.error}`);
     }
@@ -697,7 +750,10 @@ export function createApp(o: AppOptions) {
     const want = s.blocked ? ["deferred", "satisfied"] : ["blocked"];
     const gates = store.all().filter((g) => g.project === project && g.author.toLowerCase() === learner.toLowerCase() && want.includes(g.status)
       && !g.prClosed && !(s.blocked && g.debt?.allowedBy));
-    for (const g of gates) enqueue(`${g.repo}#${g.pr}`, () => syncPull(g.installationId, g.repo, g.pr));
+    for (const g of gates) {
+      const key = `${g.repo}#${g.pr}`;
+      enqueue(key, async () => { following.add(key); try { await syncPull(g.installationId, g.repo, g.pr); } finally { following.delete(key); } });
+    }
     // A failed analysis isn't retried here (that waits for a push or Re-evaluate); its check just follows the block.
     for (const g of store.all().filter((x) => x.project === project && x.status === "error" && x.debt && !x.prClosed && x.author.toLowerCase() === learner.toLowerCase())) {
       enqueue(`${g.repo}#${g.pr}`, () => pushCheck(g));
@@ -712,7 +768,7 @@ export function createApp(o: AppOptions) {
       const s = standing(f, c, now);
       if (s.blocked !== !!f.blocked) await resync(f.project, f.learner);
       // Items coming due: have the session's exam ready before the learner opens the page.
-      if (s.warn && s.open) { const g = reviewFor(f.project, f.learner); if (!reviewBusy(g)) await prepareReview(g); }
+      if (s.warn && s.open) { await prepareReview(reviewFor(f.project, f.learner)); }
     }
   }
 
@@ -720,6 +776,7 @@ export function createApp(o: AppOptions) {
     const { project, learner } = g.review!;
     const f = debts.load(project, learner, clock());
     if (!openItems(f).length) return "there is no open debt to freeze";
+    if (freezeBalance(f, f.cadence ?? WEEKLY_DEFAULTS, clock()) >= 1 && freezeWouldNotHelp(f, f.cadence ?? WEEKLY_DEFAULTS, clock())) return "a freeze wouldn't unblock this project, so it wasn't used: take the review instead";
     if (!useFreeze(f, f.cadence ?? WEEKLY_DEFAULTS, clock())) return "no freezes left: you earn one every four weeks";
     debts.save(f);
     log(`review ${project} @${learner}: freeze used`);
@@ -829,7 +886,7 @@ export function createApp(o: AppOptions) {
       if (req.method === "GET" && !r[1] && !r[3]) { background(() => prepareReview(g)); return serveWeb(res, "index.html"); }
       if (req.method === "GET" && r[1] && !r[3]) {
         // Opening the page starts the session's exam in the background, so it is ready by the time they press Start.
-        if (!reviewBusy(g) && g.exam.status !== "error") background(() => prepareReview(g));
+        if (g.exam.status !== "error") background(() => prepareReview(g));
         return json(res, 200, { ...publicView(g, { publicUrl: o.publicUrl, timeLimitMs: o.timeLimitMs, learnerLink: await o.ledger.link?.(learner).catch(() => undefined) }), review: reviewView(g) });
       }
       if (req.method === "POST" && r[1] && r[3] === "freeze") {
@@ -839,6 +896,7 @@ export function createApp(o: AppOptions) {
         return json(res, 200, { review: reviewView(g) });
       }
       if (req.method === "POST" && r[1] && r[3] === "exam") {
+        if (regrade(g)) return json(res, 202, { status: g.exam.status });
         if (g.exam.status === "error") { g.exam.status = "none"; g.exam.error = undefined; }
         await prepareReview(g);
         return g.status === "owed" ? json(res, 202, { status: g.exam.status }) : json(res, 409, { error: "nothing to review: no open debt" });

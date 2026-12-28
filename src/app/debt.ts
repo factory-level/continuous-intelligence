@@ -14,7 +14,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import type { AssessedLevel } from "../core/levels.js";
+import { rank, type AssessedLevel } from "../core/levels.js";
 import { WEEKDAYS, WEEKLY_DEFAULTS, globMatch, type Cadence } from "../core/policy.js";
 import type { Question } from "../providers/types.js";
 
@@ -113,7 +113,12 @@ export function shortDate(date: string) {
 export function accrue(f: DebtFile, items: NewItem[], c: Cadence): DebtItem[] {
   const added: DebtItem[] = [];
   for (const n of items) {
-    if (f.items.some((i) => i.status === "open" && i.concept === n.concept)) continue;
+    const have = f.items.find((i) => i.status === "open" && i.concept === n.concept);
+    if (have) {
+      // A stricter PR raises the bar for the item it shares; questions written for the lower level no longer fit.
+      if (rank(n.level) > rank(have.level)) { have.level = n.level; delete have.questions; delete have.questionsLevel; delete have.questionsSource; }
+      continue;
+    }
     const item: DebtItem = { ...n, dueDate: dueDate(Date.parse(n.accruedAt), c), status: "open", attempts: 0 };
     f.items.push(item); added.push(item);
   }
@@ -172,6 +177,12 @@ export function useFreeze(f: DebtFile, c: Cadence, now: number): boolean {
   f.freezes.used.push({ at: new Date(now).toISOString(), days: c.freezeDays });
   for (const i of openItems(f)) i.dueDate = addDays(i.dueDate, c.freezeDays);
   return true;
+}
+
+/** Whether a freeze would leave the project blocked anyway (over the cap, or more than freezeDays past the grace). */
+export function freezeWouldNotHelp(f: DebtFile, c: Cadence, now: number): boolean {
+  const after = { ...f, items: f.items.map((i) => (i.status === "open" ? { ...i, dueDate: addDays(i.dueDate, c.freezeDays) } : i)) };
+  return standing(f, c, now).blocked && standing(after, c, now).blocked;
 }
 
 // ---------- the review session ----------

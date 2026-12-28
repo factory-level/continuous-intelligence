@@ -24,13 +24,22 @@
   "type": "module",
   "private": true,
   "bin": {
-    "continuous-intelligence": "dist/cli.js"
+    "continuous-intelligence": "dist/cli.js",
+    "learn": "dist/learn.js"
   },
+  "files": [
+    "dist/cli.js",
+    "dist/learn.js",
+    "dist/web"
+  ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "build": "node build.mjs",
+    "prepack": "npm run build",
+    "install:cli": "npm pack && npm install -g \"./continuous-intelligence-$npm_package_version.tgz\" && rm \"continuous-intelligence-$npm_package_version.tgz\"",
+    "learn": "node dist/cli.js learn",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:act": "bash test/act/run.sh",

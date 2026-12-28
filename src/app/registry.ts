@@ -62,7 +62,7 @@ export const claudeRegistryExtractor: ConceptExtractor = {
   async extract(diff, _files, registry, source) {
     const res = (await runClaude(
       `You map a pull request onto a learner's CONCEPT REGISTRY so we can tell which concepts the author already proved they know.\n` +
-      `List the 1-6 most important technical concepts the change depends on (protocols, security properties, algorithms, framework semantics, architectural decisions). Skip trivia.\n` +
+      `List the 1-6 most important technical concepts the change depends on (protocols, security properties, algorithms, framework semantics, architectural decisions). Skip trivia. List them most important first: the exam may cover only the first few.\n` +
       `For each one, REUSE an id from the registry whenever the registry concept covers it (same underlying idea, even if this PR uses it in a new place). ` +
       `Only when nothing in the registry fits, propose a NEW kebab-case id at the same granularity as the registry (a reusable idea such as "session-fixation", never something ` +
       `PR-specific such as "admin-sso-callback") and set isNew=true. Summaries describe the idea as used in THIS diff. Give a one-line reason for each mapping.\n\n` +

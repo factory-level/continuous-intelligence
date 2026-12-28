@@ -258,6 +258,78 @@ describe("weekly learning debt (default mode)", () => {
     expect(w.debt("platform").cadenceFrom).toBe("example/worker");
   });
 
+  it("settles when two repos in a project disagree about blocking, instead of re-checking each other forever", async () => {
+    const w = await world();
+    await w.repo("example/api", "project: platform\nweekly:\n  graceDays: 0\n");
+    await w.repo("example/worker", "project: platform\n");
+    const a = await w.pr("example/api", { title: "OAuth", diff: OAUTH });
+    const b = await w.pr("example/worker", { title: "OAuth too", diff: OAUTH });
+    w.clock.now = at("2026-12-13T10:00:00Z"); // two days past due: blocks under api's settings, not under worker's
+    const settled = await Promise.race([w.pr("example/api", { title: "Docs", diff: ACCOUNTS }).then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 3000))]);
+    expect(settled).toBe(true);
+    expect((await w.check("example/api", a)).conclusion).toBe("action_required");
+    expect((await w.check("example/worker", b)).conclusion).toBe("success");
+  });
+
+  it("a session prepared earlier but not begun picks up newer debt, so passing it unblocks", async () => {
+    const w = await world();
+    await w.repo("example/web");
+    await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    const miss = w.debt("example/web").items[0].concept;
+    await w.takeReview("example/web", (c) => c !== miss);
+    expect(w.reviewGate("example/web").owed).toEqual([miss]);
+    const n = await w.pr("example/web", { title: "Accounts", diff: ACCOUNTS });
+    w.clock.now = at("2026-12-28T10:00:00Z");
+    await w.app.sweep(); await w.app.idle();
+    expect((await w.check("example/web", n)).conclusion).toBe("action_required");
+    await w.takeReview("example/web", true);
+    expect(w.debt("example/web").items.every((i) => i.status === "paid")).toBe(true);
+    expect((await w.check("example/web", n)).conclusion).toBe("success");
+  });
+
+  it("never swaps the questions of a session that has begun", async () => {
+    const w = await world();
+    await w.repo("example/web");
+    await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    await w.api("example/web"); await w.app.idle();
+    const before = w.reviewGate("example/web").exam.attempts.at(-1)!;
+    await w.api("example/web", "begin", { attempt: before.n });
+    await w.pr("example/web", { title: "Accounts", diff: ACCOUNTS });
+    await w.api("example/web"); await w.app.idle();
+    expect(w.reviewGate("example/web").exam.attempts.at(-1)!.questions).toEqual(before.questions);
+  });
+
+  it("missing a re-check makes the concept owed again; passing it later clears it", async () => {
+    const w = await world();
+    await w.repo("example/web");
+    await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    await w.takeReview("example/web", true);
+    const id = w.debt("example/web").items[0].concept;
+    const known = async () => (await w.ledger.lookup(OWNER, [id], "light")).get(id)!;
+    w.ledger.tweak(OWNER, id, (p) => { p.dueAt = 0; });
+    const { g } = await w.takeReview("example/web", false);
+    expect(g.exam.attempts.at(-1)!.n).toBeGreaterThan(1);
+    expect(await known()).toMatchObject({ known: false, lapsed: true });
+    await w.takeReview("example/web", true);
+    expect(await known()).toMatchObject({ known: true, lapsed: false });
+  });
+
+  it("a grading error keeps the submitted answers, and trying again grades them", async () => {
+    const w = await world();
+    await w.repo("example/web");
+    await w.pr("example/web", { title: "OAuth", diff: OAUTH });
+    const real = w.ledger.recordPass.bind(w.ledger);
+    w.ledger.recordPass = async () => { throw new Error("DeepTutor is down"); };
+    const failed = await w.takeReview("example/web", true);
+    expect(failed.g.exam).toMatchObject({ status: "error", error: "DeepTutor is down" });
+    const attempts = failed.g.exam.attempts.length;
+    w.ledger.recordPass = real;
+    expect((await w.api("example/web", "exam", {})).status).toBe(202);
+    await w.app.idle();
+    expect(w.debt("example/web").items.every((x) => x.status === "paid")).toBe(true);
+    expect(w.reviewGate("example/web").exam.attempts).toHaveLength(attempts);
+  });
+
   it("reports a bad weekly setting on the check and carries on with the default", async () => {
     const w = await world();
     await w.repo("example/typo", "weekly:\n  graceDays: soon\n  colour: blue\n");

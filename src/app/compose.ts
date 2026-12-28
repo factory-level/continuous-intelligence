@@ -7,6 +7,7 @@ import { MimicExamService, providerExamService } from "./exam.js";
 import { GitHubApp } from "./github.js";
 import { DeepTutorLedger, MemoryLedger, type Ledger } from "./ledger.js";
 import { claudeRegistryExtractor, providerExtractor } from "./registry.js";
+import { heldOut, readRetention } from "./retention.js";
 import { createApp, type AppOptions } from "./server.js";
 
 export interface ComposeOptions {
@@ -25,7 +26,8 @@ export interface ComposeOptions {
 
 export function composeApp(c: ComposeOptions) {
   const github = new GitHubApp({ apiUrl: c.githubApi, appId: c.appId, privateKey: c.privateKey });
-  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log, timeLimitMs: c.timeLimitMs, now: c.now, sweepMs: c.sweepMs };
+  const common = { github, appId: c.appId, webhookSecret: c.webhookSecret, publicUrl: c.publicUrl, home: c.home, owner: c.owner, log: c.log, timeLimitMs: c.timeLimitMs, now: c.now, sweepMs: c.sweepMs,
+    heldOut: (learner: string, concept: string, passedAt?: string) => heldOut(readRetention(c.home), learner, concept, passedAt, c.now?.() ?? Date.now()) };
   let o: AppOptions;
   if (c.mode === "offline") {
     o = { ...common, extractor: providerExtractor(offlineProvider), ledger: c.ledger ?? new MemoryLedger(), exams: providerExamService(offlineProvider),

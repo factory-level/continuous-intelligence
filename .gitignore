@@ -1,6 +1,7 @@
 node_modules/
 .act-work/
 *.log
+*.tgz
 .playwright-mcp/
 deploy/deeptutor/data/
 web/node_modules/

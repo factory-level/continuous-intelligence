@@ -20,6 +20,10 @@ import type { Concept, DiffInput, Grade, Lesson, Provider, Question } from "./ty
 const MAX_DIFF = 40_000;
 const clip = (d: string) => (d.length > MAX_DIFF ? `${d.slice(0, MAX_DIFF)}\n[diff truncated]` : d);
 
+/** Lessons are read as a page in this app, which renders Markdown but not maths. */
+const PAGE = `Write it as a lesson page: no preamble, no first person, don't mention tools or access, don't comment on these instructions or the concept list, and don't offer to continue. ` +
+  `Plain Markdown only: no LaTeX or raw HTML.`;
+
 export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<SessionPayload, "repo" | "pr" | "title">, state: { dt?: DeepTutorState }, onChange: () => void): Provider {
   /** One chat turn. `fresh` starts a new DeepTutor session (the lesson's session can outgrow DeepTutor's history budget). */
   async function turn(content: string, fresh = false) {
@@ -46,7 +50,10 @@ export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<Session
         `I wrote pull request #${p.pr} "${p.title ?? ""}" in ${p.repo}, largely with AI help. Before I can merge it I must pass a ` +
         `"${level}" knowledge assessment (${LEVEL_SPECS[level].description}).\n\nTeach me these concepts, grounded in the actual diff below: ` +
         `quote the relevant lines, explain what the code does and why, the design decisions, the pitfalls and failure modes, and give a small ` +
-        `worked example for each. Use one "## " heading per concept. Don't quiz me.\n\nConcepts:\n${concepts.map((c) => `- ${c.title}: ${c.summary}`).join("\n")}\n\n` +
+        `worked example for each. Use one "## " heading per concept, in the order given.\n` +
+        // Predicting before reading, even wrongly, is remembered better than reading alone.
+        `Start each concept with one question under "**Before you read on:**" that asks me to predict what this code does in a concrete case, and answer it under "**What happens:**" at the end of that section. ` +
+        `${PAGE}\n\nConcepts:\n${concepts.map((c) => `- ${c.title}: ${c.summary}`).join("\n")}\n\n` +
         `\`\`\`diff\n${clip(input.diff)}\n\`\`\``);
       return [{ conceptId: "deeptutor-lesson", title: `DeepTutor lesson: ${p.title ?? `PR #${p.pr}`}`, markdown: text + linkLine() }];
     },
@@ -64,8 +71,7 @@ export function deepTutorProvider(dt: DeepTutor, base: Provider, p: Pick<Session
       const text = await turn(`I wrote pull request #${p.pr} "${p.title ?? ""}" in ${p.repo} and didn't pass its knowledge assessment yet. ` +
         `These are the answers I got wrong or only partly right, with the grader's feedback:\n\n` +
         misses.map((m) => `- Q: ${m.question.prompt}\n  My answer: ${m.answer || "(blank)"}\n  Feedback: ${m.feedback}`).join("\n") +
-        `\n\nTeach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me. ` +
-        `Write it as a lesson page: no preamble, no first person, don't mention tools or access, and don't offer to continue.` +
+        `\n\nTeach me what I misunderstood, with examples from this PR's code (the diff is below). Don't quiz me. ${PAGE}` +
         (input?.diff ? `\n\n\`\`\`diff\n${clip(input.diff)}\n\`\`\`` : ""), true);
       return text + linkLine();
     },

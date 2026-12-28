@@ -30,7 +30,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "../..");
 const DT_API = process.env.CI_DEEPTUTOR_API ?? "http://127.0.0.1:8001";
 const WORKSPACES = process.env.CI_DEEPTUTOR_WORKSPACES ?? join(ROOT, "deploy/deeptutor/data/user/workspace");
-const APP_PORT = 7430, GH_PORT = 7431, APP_ID = "778", SECRET = `whsec-${Date.now()}`;
+const APP_PORT = 7440, GH_PORT = 7441, APP_ID = "778", SECRET = `whsec-${Date.now()}`;
 const OWNER = process.env.CI_E2E_LEARNER ?? `e2e-weekly-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
 const PROJECT = "e2e-platform";
 const APP = `http://127.0.0.1:${APP_PORT}`, GH = `http://127.0.0.1:${GH_PORT}`;
@@ -105,7 +105,7 @@ function answersFor(attempt) {
 const forgeSessions = async () => {
   const regs = await (await fetch(`${DT_API}/api/settings/workspace/registrations`)).json();
   const ws = regs.workspaces.find((w) => w.display_name === "ci: exam-forge")?.workspace_id;
-  return ws ? (await (await fetch(`${DT_API}/api/sessions?limit=200`, { headers: { "x-deeptutor-workspace": ws } })).json()).sessions.length : 0;
+  return ws ? (await (await fetch(`${DT_API}/api/sessions?limit=200`, { headers: { "x-deeptutor-workspace": ws } })).json()).sessions.map((x) => x.session_id ?? x.id) : [];
 };
 
 // ---------- run ----------
@@ -225,8 +225,10 @@ try {
   const paid = f.items.filter((i) => i.status === "paid").map((i) => i.concept);
   check("passes recorded in the DeepTutor learner workspace", paid.every((c) => passes.some((p) => p.knowledge_point_id === c)), `${passes.length} pass entries for ${paid.length} paid concepts`);
 
-  const forgeAfter = await forgeSessions();
-  check("exam-forge: generation sessions (which hold answer keys) were deleted", forgeAfter === forgeBefore, `${forgeBefore} → ${forgeAfter}`);
+  // Compare ids, not counts, and wait: another DeepTutor user may be generating (and later deleting) an exam right now.
+  let leftover = [];
+  for (let i = 0; i < 60; i++) { leftover = (await forgeSessions()).filter((id) => !forgeBefore.includes(id)); if (!leftover.length) break; await sleep(2000); }
+  check("exam-forge: generation sessions (which hold answer keys) were deleted", !leftover.length, `${leftover.length} left over`);
 } catch (e) {
   check(`run completed (${e.message})`, false);
 }

@@ -21,6 +21,9 @@ export interface TurnResult {
   /** Final assistant text for chat turns. */
   text: string;
   qaPairs: QaPair[];
+  /** Mastery turns: the question now waiting for an answer, and the verdict on the last one. */
+  card?: MasteryCard;
+  grade?: MasteryGrade;
 }
 
 export interface NotebookEntry {
@@ -45,6 +48,20 @@ export interface NotebookItem {
   id: number; question_id: string; question: string; knowledge_point_id: string; material_id: string; material_title: string;
   difficulty: string; is_correct: boolean; result: string; origin_ref: string; created_at: number; updated_at: number;
   practice?: PracticeState | null;
+  correct_answer?: string;
+}
+
+/** A question the mastery tutor put on a card. The answer goes back with the next turn. */
+export interface MasteryCard { question_id: string; prompt: string; options: Array<{ label: string; body: string }>; objective?: { name: string }; questions?: MasteryCard[] }
+export interface MasteryGrade { question_id: string; is_correct: boolean | null; explanation?: string; feedback?: string; correct_label?: string; correct_body?: string }
+
+/** The first value under `key`, however deep DeepTutor put it. */
+function dig(o: unknown, key: string): unknown {
+  if (!o || typeof o !== "object") return undefined;
+  const own = (o as Record<string, unknown>)[key];
+  if (own && typeof own === "object") return own;
+  for (const v of Object.values(o)) { const r = dig(v, key); if (r) return r; }
+  return undefined;
 }
 
 export interface DeepTutorOptions {
@@ -60,6 +77,9 @@ export interface DeepTutorOptions {
   token?: string;
 }
 
+/** The turn was not started, and can be asked for again. */
+class Busy extends Error {}
+
 /** A turn fails if DeepTutor sends nothing for this long (it streams progress while working). */
 const TURN_IDLE_MS = 4 * 60_000;
 
@@ -72,8 +92,11 @@ export class DeepTutor {
       ...(this.o.token ? { authorization: `Bearer ${this.o.token}` } : {}) };
   }
 
-  private async api<T>(path: string, init: RequestInit & { ws?: string } = {}): Promise<T> {
-    const res = await fetch(`${this.o.apiUrl}${path}`, { ...init, headers: { ...this.headers(init.ws), ...(init.headers as object) } });
+  /** One REST call. `ws` selects the workspace; without it DeepTutor uses its default one, which is what its UI opens. */
+  async api<T>(path: string, init: RequestInit & { ws?: string } = {}): Promise<T> {
+    const headers = { ...this.headers(init.ws), ...(init.headers as object) } as Record<string, string>;
+    if (init.body instanceof FormData) delete headers["content-type"]; // fetch sets it, with the boundary
+    const res = await fetch(`${this.o.apiUrl}${path}`, { ...init, headers });
     const text = await res.text();
     if (!res.ok) throw new Error(`DeepTutor ${init.method ?? "GET"} ${path} → ${res.status}: ${text.slice(0, 300)}`);
     return (text ? JSON.parse(text) : {}) as T;
@@ -136,24 +159,29 @@ export class DeepTutor {
   /** Hard-deletes a session (e.g. an exam-generation chat that holds answer keys): DeepTutor purges only from its recycle bin. */
   async purgeSession(workspace: string, sessionId: string) {
     await this.api(`/api/sessions/${sessionId}`, { method: "DELETE", ws: workspace }).catch(() => undefined);
-    await this.api(`/api/sessions/${sessionId}/purge`, { method: "DELETE", ws: workspace });
+    await this.api(`/api/sessions/${sessionId}/purge`, { method: "DELETE", ws: workspace }).catch(() => undefined);
+    // With the recycle bin off, the first call is already permanent and the second is a 404. What matters is that it's gone.
+    const left = await this.api(`/api/sessions/${sessionId}`, { ws: workspace }).then(() => "it is still there", (e: Error) => (/→ 404/.test(e.message) ? "" : e.message));
+    if (left) throw new Error(`session ${sessionId} was not deleted: ${left}`);
   }
 
   /**
    * Runs one unified turn (protocol 2.0) and waits for it to finish. Retries turns that Claude's
    * safety classifier rejects. Those are intermittent false positives on security-heavy code reviews.
    */
-  async runTurn(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object; onSession?: (id: string) => void }): Promise<TurnResult> {
+  async runTurn(workspace: string | undefined, req: { capability: "chat" | "deep_question" | "mastery_path"; extra?: object; content: string; sessionId?: string; config?: object; onSession?: (id: string) => void }): Promise<TurnResult> {
     for (let attempt = 1; ; attempt++) {
       try { return await this.runTurnOnce(workspace, req); } catch (e) {
         const msg = (e as Error).message;
+        // DeepTutor says "done" slightly before the session takes its next turn; nothing has started, so asking again is safe.
+        if (e instanceof Busy && attempt <= 12) { await new Promise((r) => setTimeout(r, Math.min(250 * attempt, 1500))); continue; }
         if (attempt >= 3 || !/safeguards|safety classifier/i.test(msg)) throw e;
         await new Promise((r) => setTimeout(r, 2000 * attempt));
       }
     }
   }
 
-  private runTurnOnce(workspace: string, req: { capability: "chat" | "deep_question"; content: string; sessionId?: string; config?: object; onSession?: (id: string) => void }): Promise<TurnResult> {
+  private runTurnOnce(workspace: string | undefined, req: { capability: "chat" | "deep_question" | "mastery_path"; extra?: object; content: string; sessionId?: string; config?: object; onSession?: (id: string) => void }): Promise<TurnResult> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl("/ws", workspace));
       const out: TurnResult = { sessionId: req.sessionId ?? "", turnId: "", text: "", qaPairs: [] };
@@ -167,16 +195,24 @@ export class DeepTutor {
       const arm = () => { clearTimeout(idle); idle = setTimeout(() => finish(new Error(`DeepTutor ${req.capability} turn went silent for ${TURN_IDLE_MS / 1000}s`)), TURN_IDLE_MS); };
       arm();
       ws.onopen = () => ws.send(JSON.stringify({ type: "start_turn", protocol_version: "2.0", content: req.content, capability: req.capability,
-        knowledge_bases: [], tools: [], ...(req.sessionId ? { session_id: req.sessionId } : {}), ...(req.config ? { config: req.config } : {}) }));
+        knowledge_bases: [], tools: [], ...(req.sessionId ? { session_id: req.sessionId } : {}), ...(req.config ? { config: req.config } : {}), ...req.extra }));
       ws.onmessage = (m) => {
         arm();
         const e = JSON.parse(String(m.data));
         if (e.session_id && e.session_id !== out.sessionId) { out.sessionId = e.session_id; req.onSession?.(e.session_id); }
         if (e.turn_id) out.turnId = e.turn_id;
+        if (req.capability === "mastery_path") {
+          out.card = dig(e, "mastery_question") as MasteryCard | undefined ?? out.card;
+          out.grade = dig(e, "mastery_grade") as MasteryGrade | undefined ?? out.grade;
+        }
         if (e.type === "result") {
           const md = e.metadata ?? {};
           out.text = md.response ?? out.text;
           out.qaPairs = (md.summary?.results ?? []).map((r: { qa_pair: QaPair }) => r.qa_pair).filter(Boolean);
+        }
+        if (e.type === "protocol_error") {
+          const why = `DeepTutor refused the ${req.capability} turn: ${e.message ?? e.error_code}`;
+          return finish(e.retryable && e.error_code === "start_turn_rejected" ? new Busy(why) : new Error(why));
         }
         if (e.type === "error") lastError = String(e.content || JSON.stringify(e.metadata ?? {})).slice(0, 400);
         if (e.type === "done") {
@@ -192,25 +228,30 @@ export class DeepTutor {
   }
 
 
-  /** DeepTutor's AI judge (on your Claude subscription). Returns 1 / 0.5 / 0 from its ✅ ⚠️ ❌ verdict. */
+  /**
+   * DeepTutor's AI judge (on your Claude subscription). Returns 1 / 0.5 / 0 from its structured verdict frame.
+   * The prose is only feedback: it can quote the learner's own "✅", so it must never decide the score.
+   */
   judge(workspace: string, q: QaPair, userAnswer: string): Promise<{ score: number; feedback: string }> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl("/ws/questions/judge", workspace));
-      let text = "";
-      const timer = setTimeout(() => { ws.close(); reject(new Error("DeepTutor judge timed out")); }, 5 * 60_000);
+      let text = "", verdict: { result?: string; final?: boolean; reason?: string } | undefined;
+      const fail = (m: string) => { clearTimeout(timer); ws.close(); reject(new Error(m)); };
+      const timer = setTimeout(() => fail("DeepTutor judge timed out"), 5 * 60_000);
       ws.onopen = () => ws.send(JSON.stringify({ question: q.question, question_type: q.question_type, options: q.options ?? null,
         correct_answer: q.correct_answer, explanation: q.explanation ?? "", user_answer: userAnswer, language: "en" }));
       ws.onmessage = (m) => {
-        const e = JSON.parse(String(m.data));
+        let e: { type?: string; content?: string; verdict?: typeof verdict };
+        try { e = JSON.parse(String(m.data)); } catch { return fail("judge sent an unreadable frame"); }
         if (e.type === "text") text += e.content;
-        if (e.type === "error") { clearTimeout(timer); ws.close(); reject(new Error(`judge: ${e.content}`)); }
+        if (e.type === "verdict") verdict = e.verdict;
+        if (e.type === "error") fail(`judge: ${e.content}`);
         if (e.type === "done") {
+          const score = { correct: 1, partial: 0.5, incorrect: 0 }[verdict?.result ?? ""];
+          // Ungraded or unsure: let the caller's fallback grader decide.
+          if (score === undefined || !verdict?.final) return fail(`judge gave no final verdict (${verdict?.reason ?? verdict?.result ?? "none sent"})`);
           clearTimeout(timer); ws.close();
-          const lines = text.trim().split("\n");
-          const first = lines.find((l) => /[✅⚠❌]/.test(l)) ?? "";
-          if (!first) return reject(new Error(`judge gave no verdict: ${text.trim().slice(0, 120)}`));
-          const score = first.includes("✅") ? 1 : first.includes("⚠") ? 0.5 : 0;
-          resolve({ score, feedback: cleanVerdict(first).slice(0, 300) });
+          resolve({ score, feedback: cleanVerdict(text.trim().split("\n").find((l) => l.trim()) ?? "").slice(0, 300) });
         }
       };
       ws.onerror = () => { clearTimeout(timer); reject(new Error("cannot reach DeepTutor judge")); };

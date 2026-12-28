@@ -8,6 +8,8 @@ import type { Concept, DiffInput, Grade, Lesson, Provider, Question } from "./ty
  * the model only reads the prompt.
  */
 const MAX_DIFF_CHARS = 60_000;
+/** A hung CLI would otherwise hold one of the App's job slots forever. */
+const TIMEOUT_MS = Number(process.env.CI_CLAUDE_TIMEOUT_MS) || 5 * 60_000;
 const bin = () => process.env.CI_CLAUDE_BIN || "claude";
 
 export function runClaude(prompt: string, schema: object): Promise<unknown> {
@@ -19,8 +21,10 @@ export function runClaude(prompt: string, schema: object): Promise<unknown> {
     let out = "", err = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => reject(new Error(`could not start '${bin()}': ${e.message}`)));
+    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`claude did not answer within ${TIMEOUT_MS / 1000}s`)); }, TIMEOUT_MS);
+    child.on("error", (e) => { clearTimeout(timer); reject(new Error(`could not start '${bin()}': ${e.message}`)); });
     child.on("close", (code) => {
+      clearTimeout(timer);
       if (code !== 0) return reject(new Error(`claude exited ${code}: ${(err || out).slice(0, 500)}`));
       try {
         const env = JSON.parse(out) as { is_error?: boolean; result?: string; structured_output?: unknown };
@@ -34,6 +38,21 @@ export function runClaude(prompt: string, schema: object): Promise<unknown> {
     });
     child.stdin.end(prompt);
   });
+}
+
+/** Without these, the correct option gives itself away: it was the longest in 21 of 24 measured questions. */
+export const CHOICE_RULES =
+  `Rules for multiple-choice questions:\n` +
+  `- Ask what THIS code does in a concrete scenario, where another plausible implementation would behave differently. Make the wrong options the behaviour of those other implementations.\n` +
+  `- Don't restate in the question the code that decides the answer.\n` +
+  `- All four options have the same grammatical form, level of detail and hedging, and are within 15% of each other in length. Never give a reason ("because ...") in only some of them. The correct option must not be the longest.\n` +
+  `- No option may be absurd or generally known to be false.\n`;
+
+/** True when picking the clearly longest option would answer most of the multiple-choice questions. */
+export function optionsGiveAway(questions: Array<Pick<Question, "kind" | "choices" | "answerIndex">>): boolean {
+  const mcq = questions.filter((q) => q.kind === "mcq" && q.choices && q.answerIndex !== undefined);
+  const longest = mcq.filter((q) => q.choices!.every((c, i) => i === q.answerIndex || q.choices![q.answerIndex!].length > c.length * 1.15));
+  return longest.length > mcq.length / 2;
 }
 
 export const clip = (diff: string) => (diff.length > MAX_DIFF_CHARS ? diff.slice(0, MAX_DIFF_CHARS) + "\n[diff truncated]" : diff);
@@ -87,7 +106,7 @@ export const claudeCliProvider: Provider = {
       `Write a personalized assessment for the author of this pull request. Level: ${level} (${s.description}).\n` +
       `For EACH concept write exactly ${s.mcq} "mcq" question(s) (4 choices, one correct, answerIndex 0-based), ${s.explain} "explain" question(s)` +
       `${s.debug ? ` and ${s.debug} "debug" question(s) (a realistic failure in THIS code to diagnose)` : ""}. ` +
-      `Ground every question in the actual diff, not generic trivia. For explain/debug questions give a rubric: 3-5 points a good answer covers.\n` +
+      `Ground every question in the actual diff, not generic trivia. For explain/debug questions give a rubric: 3-5 points a good answer covers.\n${CHOICE_RULES}` +
       (exclude.length ? `This is a retake: do NOT reuse or lightly reword any of these earlier questions:\n${exclude.map((p) => `- ${p}`).join("\n")}\n` : "") + `\n` +
       `CONCEPTS:\n${JSON.stringify(concepts, null, 2)}\n\nDIFF:\n${clip(diff)}`,
       questionSchema)) as { questions: Omit<Question, "id">[] };

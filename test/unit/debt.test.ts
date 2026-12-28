@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { WEEKLY_DEFAULTS, DebtStore, accrue, debtStatus, formatDebtStatus, alwaysAllowed, dueDate, freezeBalance, instants, projectSlug, selectSession, standing, useFreeze, type Cadence } from "../../src/app/debt.js";
+import { WEEKLY_DEFAULTS, DebtStore, accrue, debtStatus, formatDebtStatus, alwaysAllowed, dueDate, freezeBalance, freezeWouldNotHelp, instants, projectSlug, selectSession, standing, useFreeze, type Cadence } from "../../src/app/debt.js";
 import { cadenceDiff, cadenceOf, gateMode, parsePolicy, projectOf } from "../../src/core/policy.js";
 
 const at = (iso: string) => Date.parse(iso);
@@ -146,6 +146,24 @@ describe("accrual, standing and sessions", () => {
     expect(standing(f, C, now).blocked).toBe(false);
     expect(useFreeze(f, C, now)).toBe(true);
     expect(useFreeze(f, C, now)).toBe(false); // none left
+  });
+
+  it("knows when a freeze would be wasted", () => {
+    const f = { learner: "dev", project: "p", items: [] as any[], freezes: { balance: 1, asOf: "2026-12-01T00:00:00Z", used: [] as any[] } };
+    accrue(f, [item("oauth2", "2026-12-07T10:00:00Z")], C); // blocks from 19 Dec
+    expect(freezeWouldNotHelp(f, C, at("2026-12-20T00:00:00Z"))).toBe(false);
+    expect(freezeWouldNotHelp(f, C, at("2026-12-27T00:00:00Z"))).toBe(true);
+    expect(freezeWouldNotHelp(f, C, at("2026-12-10T00:00:00Z"))).toBe(false); // not blocked: freezing ahead is fine
+  });
+
+  it("a stricter PR raises the level of an open item, and never lowers it", () => {
+    const f = { learner: "dev", project: "p", items: [] as any[], freezes: { balance: 1, asOf: "2026-12-01T00:00:00Z", used: [] as any[] } };
+    accrue(f, [item("oauth2", "2026-12-07T10:00:00Z", { level: "light", questions: [{}], questionsLevel: "light" })], C);
+    accrue(f, [item("oauth2", "2026-12-08T10:00:00Z", { level: "comprehensive" })], C);
+    accrue(f, [item("oauth2", "2026-12-08T10:00:00Z", { level: "light" })], C);
+    expect(f.items).toHaveLength(1);
+    expect(f.items[0]).toMatchObject({ level: "comprehensive" });
+    expect(f.items[0].questions).toBeUndefined();
   });
 
   it("takes the oldest items first, at most maxNewPerSession, then fills with due re-checks, interleaved", () => {
